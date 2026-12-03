@@ -4,7 +4,7 @@ Custom firmware generator for PCILeech FPGA boards. Reads a real PCI/PCIe
 donor device through VFIO, clones its identity (config space, BARs,
 capabilities), and builds a ready-to-flash .bin bitstream via Vivado.
 
-Discord Community: https://discord.gg/kcWVCAhNSg
+Discord Community: 
 
 ******************************************************************************
 * WARNING: FOR EDUCATIONAL AND RESEARCH USE ONLY                             *
@@ -18,19 +18,8 @@ Discord Community: https://discord.gg/kcWVCAhNSg
 
 SPECIAL THANKS
 --------------
-  FTWDMA         Sponsorship
-                 https://ftwdma.com
-  Ozempic        Sponsorship, generous contributor
-                 https://github.com/fiticod
-  Santiago       NVMe and firmware contributions
-                 https://github.com/sgorm0
-  TrueTuring     Sponsorship, NVMe and xHCI fixes
-                 https://github.com/TrueTuring
-  CaptainDMA     Sponsorship
-                 https://captaindma.com
   pcileech-fpga  The FPGA framework this project builds upon
                  https://github.com/ufrisk/pcileech-fpga
-
 
 PREREQUISITES
 -------------
