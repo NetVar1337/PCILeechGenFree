@@ -356,9 +356,20 @@ func svFuncMap() template.FuncMap {
 		"sub":           func(a, b int) int { return a - b },
 		"mul":           func(a, b int) int { return a * b },
 		"alignedOffset": func(off uint32) uint32 { return (off / 4) * 4 },
-		"classBase":     func(cc uint32) uint8 { return uint8((cc >> 16) & 0xFF) },
-		"classSub":      func(cc uint32) uint8 { return uint8((cc >> 8) & 0xFF) },
-		"classProgIF":   func(cc uint32) uint8 { return uint8(cc & 0xFF) },
+		"hasRegister": func(model *barmodel.BARModel, offset uint32) bool {
+			if model == nil {
+				return false
+			}
+			for _, reg := range model.Registers {
+				if reg.Offset == offset {
+					return true
+				}
+			}
+			return false
+		},
+		"classBase":   func(cc uint32) uint8 { return uint8((cc >> 16) & 0xFF) },
+		"classSub":    func(cc uint32) uint8 { return uint8((cc >> 8) & 0xFF) },
+		"classProgIF": func(cc uint32) uint8 { return uint8(cc & 0xFF) },
 		"rwMaskBytes": func(mask uint32) [4]uint8 {
 			return [4]uint8{
 				uint8(mask & 0xFF),

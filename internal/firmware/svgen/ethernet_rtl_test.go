@@ -29,3 +29,18 @@ func TestGenerateBarImplDeviceSV_RTL8168HFSMOffsets(t *testing.T) {
 		t.Error("generated RTL still drives EFUSEAR as PHYAR")
 	}
 }
+
+func TestGenerateBarImplDeviceSV_IntelOmitsRealtekFSM(t *testing.T) {
+	cfg := ethernetConfig()
+	cfg.DeviceIDs.VendorID = 0x8086
+	cfg.DeviceIDs.DeviceID = 0x15B7
+	cfg.BARModel = barmodel.BuildBARModelForDevice(nil, 0x020000, 0x8086, 0x15B7, nil)
+	cfg.BARModel.Size = 4096
+	result, err := GenerateBarImplDeviceSV(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(result, "phyar_pending") || strings.Contains(result, "reg_0x00000060") {
+		t.Fatal("Intel Ethernet RTL included the Realtek PHYAR/ERIAR FSM")
+	}
+}

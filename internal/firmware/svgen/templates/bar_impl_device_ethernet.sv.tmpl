@@ -1,4 +1,4 @@
-{{ define "bar_impl_device_ethernet" }}{{ if eq .DeviceClass "ethernet" }}
+{{ define "bar_impl_device_ethernet" }}{{ if and (eq .DeviceClass "ethernet") (hasRegister .BARModel 96) (hasRegister .BARModel 116) }}
     // PHYAR (0x60) and ERIAR (0x74) done-flag auto-clear for r8169.
     // Driver sets bit 31 and polls until it drops.
     // These registers are IsFSMDriven — sole driver is this always block.
