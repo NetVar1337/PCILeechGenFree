@@ -55,6 +55,17 @@ type DeviceStrategy interface {
 	PostInitRegisters(regs map[uint32]*uint32)
 }
 
+// ScrubBARForDevice applies device-specific scrubbing when a strategy supports it.
+func ScrubBARForDevice(s DeviceStrategy, data []byte, deviceID uint16) {
+	if d, ok := s.(interface {
+		ScrubBARForDevice([]byte, uint16)
+	}); ok {
+		d.ScrubBARForDevice(data, deviceID)
+		return
+	}
+	s.ScrubBAR(data)
+}
+
 type baseStrategy struct {
 	className   string
 	deviceClass string

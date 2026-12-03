@@ -79,7 +79,17 @@ func (c *Collector) Collect(bdf pci.BDF) (*DeviceContext, error) {
 	ctx.NVMeIdentity = c.collectNVMeIdentity(bdf, ctx.Device.ClassCode, visit)
 
 	if err := c.validateBARContents(ctx); err != nil {
-		return nil, err
+		if visit.done {
+			detail := "native recovery did not bind a driver"
+			if visit.res.driver != "" {
+				detail = fmt.Sprintf("native recovery bound %q but recovered no usable BAR data", visit.res.driver)
+			}
+			if visit.err != nil {
+				detail += ": " + visit.err.Error()
+			}
+			err = fmt.Errorf("%w\n%s", err, detail)
+		}
+		return ctx, err
 	}
 
 	warnDeviceCompatibility(ctx)
@@ -130,17 +140,31 @@ func (c *Collector) validateBARContents(ctx *DeviceContext) error {
 	if allMemoryBARsFF && barCriticalClass(ctx.Device.ClassCode) {
 		return fmt.Errorf(
 			"All %d eligible memory BAR(s) returned 0xFF for class 0x%06X (driver %q). "+
-				"The device is not responding - possible causes:\n"+
-				"  • device is in D3 (sleep) power state\n"+
-				"  • IOMMU/VT-d not enabled or misconfigured\n"+
-				"  • PCI Command Register memory space not enabled\n"+
-				"  • device requires native driver initialization (e.g. CNVi WiFi, firmware-dependent devices)\n"+
+				"The device is not responding to CPU MMIO reads - possible causes:\n"+
+				"  • device left D0 or runtime-suspended after a driver transition\n"+
+				"  • PCI Command Register memory space is disabled\n"+
+				"  • native driver exclusive ownership blocked the sysfs mapping\n"+
+				"  • device requires native initialization (e.g. CNVi WiFi)\n"+
 				"Without valid BAR data, Windows will produce Code 10 and DMA will not work\n\n"+
-				"Workarounds:\n"+
-				"  1. Try: sudo setpci -s %s COMMAND=0x06\n"+
-				"  2. For CNVi/WiFi: boot with native driver, dump BAR with a tool, then use --from-json",
+				"Next steps:\n"+
+				"  1. Run: pcileechgen check --bdf %s (performs real BAR reads)\n"+
+				"  2. Verify D0 and COMMAND.MEM; do not repeatedly FLR a working donor\n"+
+				"  3. For CNVi/WiFi: capture with the native driver, then use --from-json",
 			barsWithData, ctx.Device.ClassCode, ctx.Device.Driver, ctx.Device.BDF,
 		)
+	}
+
+	if hasValidData && barCriticalClass(ctx.Device.ClassCode) {
+		preferred := devclass.ProfileForClass(ctx.Device.ClassCode).PreferredBAR
+		for _, bar := range eligible {
+			if bar.Index != preferred {
+				continue
+			}
+			data := ctx.BARContents[preferred]
+			if len(data) == 0 || isAllFF(data) {
+				return fmt.Errorf("primary memory BAR%d returned 0xFF or could not be read for class 0x%06X; another BAR cannot substitute for the driver's primary registers", preferred, ctx.Device.ClassCode)
+			}
+		}
 	}
 
 	if barsWithFF > 0 && hasValidData && barCriticalClass(ctx.Device.ClassCode) {
@@ -238,6 +262,7 @@ func memBARsAllFF(contents map[int][]byte, bars []pci.BAR) bool {
 type nativeVisitResult struct {
 	bars   map[int][]byte
 	nvmeID *NVMeIdentity
+	driver string
 }
 
 // nativeVisitCache runs the native-driver visit at most once per Collect, so
@@ -307,10 +332,20 @@ func (c *Collector) captureViaNativeDriver(bdf pci.BDF, bars []pci.BAR, nvme boo
 			"build with the native nvme driver bound / via --from-json", bdf)
 	}
 
-	if err := vfio.UnbindFromVFIO(bdf.String()); err != nil {
+	unbind := vfio.UnbindFromVFIO
+	if nvme {
+		unbind = vfio.UnbindFromVFIOWithReset
+	}
+	if err := unbind(bdf.String()); err != nil {
 		c.restoreVFIOOrWarn(bdf)
 		return res, fmt.Errorf("native visit: %w", err)
 	}
+	needsRestore := true
+	defer func() {
+		if needsRestore {
+			c.restoreVFIOOrWarn(bdf)
+		}
+	}()
 
 	slog.Info("native visit: waiting for native driver to bind", "bdf", bdf, "timeout", nativeDriverBindTimeout)
 	drv, err := vfio.WaitForNativeDriver(bdf.String(), nativeDriverBindTimeout, nativeDriverPollInterval)
@@ -318,7 +353,13 @@ func (c *Collector) captureViaNativeDriver(bdf pci.BDF, bars []pci.BAR, nvme boo
 		c.restoreVFIOOrWarn(bdf)
 		return res, fmt.Errorf("native visit: %w", err)
 	}
+	res.driver = drv
 	slog.Info("native driver bound", "bdf", bdf, "driver", drv)
+
+	if err := vfio.PrepareBARRead(bdf.String()); err != nil {
+		return res, fmt.Errorf("native visit: device not ready after %s bound: %w", drv, err)
+	}
+	slog.Info("native device ready for BAR reads", "bdf", bdf, "driver", drv, "power", "D0", "memory_space", true)
 
 	if nvme {
 		slog.Info("native visit: waiting for nvme controller to reach live state", "bdf", bdf, "timeout", nvmeLiveTimeout)
@@ -372,6 +413,7 @@ func (c *Collector) captureViaNativeDriver(bdf pci.BDF, bars []pci.BAR, nvme boo
 	if err := c.restoreVFIO(bdf); err != nil {
 		return res, fmt.Errorf("native visit: %w", err)
 	}
+	needsRestore = false
 	return res, nil
 }
 
@@ -462,28 +504,23 @@ func (c *Collector) collectBARMemory(bdf pci.BDF, bars []pci.BAR, vc *nativeVisi
 
 	contents := make(map[int][]byte)
 
-	// wake device from D3 if needed, otherwise BAR reads return 0xFF
-	if err := vfio.WakeToD0(bdf.String()); err != nil {
-		slog.Warn("could not wake device to D0", "bdf", bdf, "error", err)
+	if err := vfio.PrepareBARRead(bdf.String()); err != nil {
+		slog.Warn("device is not ready for initial BAR read", "bdf", bdf, "error", err)
 	}
 
-	// try reading without touching config space first.
-	// works on most devices since BIOS/previous driver left memory space on.
 	c.readBARs(bdf, eligible, contents)
 	if !memBARsAllFF(contents, bars) {
 		return contents
 	}
 
-	// didn't work, try enabling memory space (vfio-pci clears it on bind).
+	// Re-verify after vfio-pci setup: binding can clear decode and alter D-state.
 	if vfio.IsBoundToVFIO(bdf.String()) {
-		if err := vfio.EnableMemorySpace(bdf.String()); err != nil {
-			slog.Warn("could not enable PCI memory space",
-				"bdf", bdf, "error", err)
+		if err := vfio.PrepareBARRead(bdf.String()); err != nil {
+			slog.Warn("device is not ready for VFIO BAR read", "bdf", bdf, "error", err)
 		} else {
-			slog.Info("PCI memory space enabled", "bdf", bdf)
+			slog.Info("PCI memory space enabled and device is D0", "bdf", bdf)
 			time.Sleep(memSpaceSettleDelay)
 		}
-		_ = vfio.WakeToD0(bdf.String())
 		c.readBARs(bdf, eligible, contents)
 		if !memBARsAllFF(contents, bars) {
 			return contents
@@ -589,6 +626,18 @@ func (c *Collector) collectMSIXData(cs *pci.ConfigSpace, barContents map[int][]b
 
 	barData := barContents[info.TableBIR]
 	entries := pci.ReadMSIXTable(barData, info)
+	allFF := len(entries) > 0
+	for _, entry := range entries {
+		if entry.AddrLo != 0xFFFFFFFF || entry.AddrHi != 0xFFFFFFFF ||
+			entry.Data != 0xFFFFFFFF || entry.Control != 0xFFFFFFFF {
+			allFF = false
+			break
+		}
+	}
+	if allFF {
+		slog.Warn("MSI-X table read returned all 0xFF; using masked reset entries", "bar", info.TableBIR)
+		entries = nil
+	}
 
 	slog.Info("MSI-X detected",
 		"vectors", info.TableSize,

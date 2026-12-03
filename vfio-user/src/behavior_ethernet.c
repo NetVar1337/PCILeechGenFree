@@ -181,5 +181,10 @@ int behavior_ethernet_create(const struct device_model *model,
         .write = ethernet_write,
         .destroy = ethernet_destroy,
     };
+    if (ethernet_reset(state) < 0) {
+        ethernet_destroy(state);
+        *out = (struct device_behavior){0};
+        return -1;
+    }
     return 0;
 }

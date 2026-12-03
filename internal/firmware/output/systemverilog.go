@@ -133,8 +133,8 @@ func (ow *OutputWriter) buildSVConfig(ctx *donor.DeviceContext, scrubbedCS *pci.
 		}
 	}
 
-	models, err := barmodel.BuildBARModels(ctx.BARs, ctx.BARContents, ctx.BARProfiles,
-		ctx.Device.ClassCode, preferredBIR)
+	models, err := barmodel.BuildBARModelsForDevice(ctx.BARs, ctx.BARContents, ctx.BARProfiles,
+		ctx.Device.ClassCode, ids.VendorID, ids.DeviceID, preferredBIR)
 	if err != nil {
 		return nil, fmt.Errorf("invalid donor BAR topology: %w", err)
 	}

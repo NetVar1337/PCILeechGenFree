@@ -313,38 +313,68 @@ func BindToVFIO(bdf string) error {
 	return nil
 }
 
-// EnableMemorySpace sets Memory Space (bit 1) and Bus Master (bit 2) in the
-// PCI Command Register via sysfs config. Needed after vfio-pci bind.
-func EnableMemorySpace(bdf string) error {
-	configPath := filepath.Join(sysfsBase, bdf, "config")
-
-	f, err := os.OpenFile(configPath, os.O_RDWR, 0)
+// readPCICommand reads the PCI Command Register from sysfs config space.
+func readPCICommand(bdf string) (uint16, error) {
+	f, err := os.OpenFile(filepath.Join(sysfsBase, bdf, "config"), os.O_RDWR, 0)
 	if err != nil {
-		return fmt.Errorf("cannot open config space for %s: %w", bdf, err)
+		return 0, fmt.Errorf("cannot open config space for %s: %w", bdf, err)
 	}
 	defer f.Close()
 
-	// PCI Command Register is at offset 0x04, 2 bytes wide
 	var cmd [2]byte
 	if _, err := f.ReadAt(cmd[:], 0x04); err != nil {
-		return fmt.Errorf("cannot read PCI Command Register for %s: %w", bdf, err)
+		return 0, fmt.Errorf("cannot read PCI Command Register for %s: %w", bdf, err)
+	}
+	return uint16(cmd[0]) | uint16(cmd[1])<<8, nil
+}
+
+// EnableMemorySpace sets Memory Space (bit 1) and Bus Master (bit 2) in the
+// PCI Command Register via sysfs config, then verifies both bits stuck.
+func EnableMemorySpace(bdf string) error {
+	const needed = uint16(0x06)
+	cmd, err := readPCICommand(bdf)
+	if err != nil {
+		return err
+	}
+	if cmd&needed == needed {
+		return nil
 	}
 
-	const (
-		memorySpaceEnable = 0x02 // bit 1
-		busMasterEnable   = 0x04 // bit 2
-	)
-
-	needed := byte(memorySpaceEnable | busMasterEnable)
-	if cmd[0]&needed == needed {
-		return nil // already enabled
+	f, err := os.OpenFile(filepath.Join(sysfsBase, bdf, "config"), os.O_RDWR, 0)
+	if err != nil {
+		return fmt.Errorf("cannot open config space for %s: %w", bdf, err)
+	}
+	cmd |= needed
+	_, writeErr := f.WriteAt([]byte{byte(cmd), byte(cmd >> 8)}, 0x04)
+	closeErr := f.Close()
+	if writeErr != nil {
+		return fmt.Errorf("cannot write PCI Command Register for %s: %w", bdf, writeErr)
+	}
+	if closeErr != nil {
+		return fmt.Errorf("cannot close config space for %s: %w", bdf, closeErr)
 	}
 
-	cmd[0] |= needed
-	if _, err := f.WriteAt(cmd[:], 0x04); err != nil {
-		return fmt.Errorf("cannot write PCI Command Register for %s: %w", bdf, err)
+	cmd, err = readPCICommand(bdf)
+	if err != nil {
+		return err
 	}
+	if cmd&needed != needed {
+		return fmt.Errorf("PCI Command Register for %s did not retain Memory Space/Bus Master (COMMAND=0x%04x)", bdf, cmd)
+	}
+	return nil
+}
 
+// PrepareBARRead verifies the power and decode state required for MMIO reads.
+// Driver bind alone is not sufficient: runtime PM can suspend a link-down NIC.
+func PrepareBARRead(bdf string) error {
+	// WakeToD0 verifies PMCSR after a manual wake; power_state itself is a
+	// cached kernel attribute and can remain stale after a config-space write.
+	if err := WakeToD0(bdf); err != nil {
+		return err
+	}
+	if err := EnableMemorySpace(bdf); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -352,13 +382,21 @@ func EnableMemorySpace(bdf string) error {
 // power state bits in the PM Control/Status register and disabling
 // kernel runtime power management.
 func WakeToD0(bdf string) error {
-	// disable kernel runtime PM so it won't put the device back to sleep
+	// Disable runtime PM so a link-down device cannot sleep during the snapshot.
 	powerCtrl := filepath.Join(sysfsBase, bdf, "power", "control")
-	_ = os.WriteFile(powerCtrl, []byte("on"), 0200)
+	if err := os.WriteFile(powerCtrl, []byte("on"), 0200); err != nil {
+		return fmt.Errorf("cannot disable runtime PM for %s: %w", bdf, err)
+	}
 
 	ps, err := CheckPowerState(bdf)
-	if err != nil || ps == "D0" {
-		return nil // already in D0 or can't check
+	if err != nil {
+		return fmt.Errorf("cannot read power state for %s: %w", bdf, err)
+	}
+	if ps == "D0" {
+		return nil
+	}
+	if ps == "D3cold" {
+		return fmt.Errorf("device %s is in D3cold; restore slot power or reboot/reseat it before reading BARs", bdf)
 	}
 
 	// find PM capability offset by walking config space cap list
@@ -401,6 +439,13 @@ func WakeToD0(bdf string) error {
 			if _, err := f.WriteAt(pmcsr[:], pmcsrOff); err != nil {
 				return fmt.Errorf("cannot write PMCSR: %w", err)
 			}
+			time.Sleep(10 * time.Millisecond) // PCI PM D3hot recovery delay
+			if _, err := f.ReadAt(pmcsr[:], pmcsrOff); err != nil {
+				return fmt.Errorf("cannot verify PMCSR after wake: %w", err)
+			}
+			if pmcsr[0]&0x03 != 0 {
+				return fmt.Errorf("device %s did not enter D0 (PMCSR=0x%02x)", bdf, pmcsr[0])
+			}
 			return nil
 		}
 		offset = int(capHdr[1]) & 0xFC
@@ -412,8 +457,19 @@ func WakeToD0(bdf string) error {
 	return fmt.Errorf("PM capability not found for %s", bdf)
 }
 
-// UnbindFromVFIO detaches from vfio-pci, resets, and re-probes the native driver.
+// UnbindFromVFIO detaches from vfio-pci and re-probes without resetting the
+// device. A reset is not a safe default for NICs and other shared donors.
 func UnbindFromVFIO(bdf string) error {
+	return unbindFromVFIO(bdf, false)
+}
+
+// UnbindFromVFIOWithReset is the NVMe recovery path: FLR gives nvme_probe a
+// clean controller, but should only be used for devices known to require it.
+func UnbindFromVFIOWithReset(bdf string) error {
+	return unbindFromVFIO(bdf, true)
+}
+
+func unbindFromVFIO(bdf string, reset bool) error {
 	devPath := filepath.Join(sysfsBase, bdf)
 
 	slog.Info("vfio: clearing driver_override", "bdf", bdf)
@@ -429,12 +485,14 @@ func UnbindFromVFIO(bdf string) error {
 
 	removeVFIODynamicID(bdf)
 
-	// FLR before reprobe so nvme_probe sees a clean controller and can't wedge.
-	if err := ResetDevice(bdf); err != nil {
-		slog.Warn("vfio: pre-probe reset failed; continuing (device may lack FLR)", "bdf", bdf, "error", err)
-	} else {
-		slog.Info("vfio: issued pre-probe function reset", "bdf", bdf)
-		time.Sleep(resetSettleDelay)
+	if reset {
+		// FLR before NVMe reprobe so nvme_probe sees a clean controller.
+		if err := ResetDevice(bdf); err != nil {
+			slog.Warn("vfio: pre-probe reset failed; continuing (device may lack FLR)", "bdf", bdf, "error", err)
+		} else {
+			slog.Info("vfio: issued pre-probe function reset", "bdf", bdf)
+			time.Sleep(resetSettleDelay)
+		}
 	}
 
 	slog.Info("vfio: writing drivers_probe (native probe runs synchronously)", "bdf", bdf)

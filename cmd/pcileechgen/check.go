@@ -208,7 +208,7 @@ func (c *checker) showBARs() {
 		return
 	}
 	for _, bar := range bars {
-		if !bar.IsDisabled() && bar.Size > c.largestBAR {
+		if bar.IsMemory() && !bar.IsDisabled() && bar.Size > c.largestBAR {
 			c.largestBAR = bar.Size
 		}
 	}
@@ -223,7 +223,10 @@ func (c *checker) showBARs() {
 	barStatuses := vfio.CheckBARAccessibility(c.bdf.String())
 	for _, bs := range barStatuses {
 		if !bs.Accessible {
-			fmt.Fprintln(c.w, color.Warnf("  BAR%d: not accessible (%s)", bs.Index, bs.Error))
+			fmt.Fprintln(c.w, color.Failf("  BAR%d: read failed (%s)", bs.Index, bs.Error))
+			c.issues++
+		} else {
+			fmt.Fprintln(c.w, color.Dim(fmt.Sprintf("  BAR%d: read %d bytes successfully", bs.Index, bs.BytesRead)))
 		}
 	}
 }

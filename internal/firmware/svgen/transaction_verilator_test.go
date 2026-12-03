@@ -778,6 +778,8 @@ func extractHDLThroughAlways(t *testing.T, source, start, always string) string 
 
 func extractHDLBlock(t *testing.T, source, start, end string) string {
 	t.Helper()
+	// Embedded templates follow the checkout's line endings on some platforms.
+	source = strings.ReplaceAll(source, "\r\n", "\n")
 	startIndex := strings.Index(source, start)
 	if startIndex < 0 {
 		t.Fatalf("start marker missing: %s", start)

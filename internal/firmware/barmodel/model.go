@@ -44,6 +44,19 @@ func BuildBARModels(
 	classCode uint32,
 	preferredBIR int,
 ) ([]*BARModel, error) {
+	return BuildBARModelsForDevice(bars, contents, profiles, classCode, 0, 0, preferredBIR)
+}
+
+// BuildBARModelsForDevice applies vendor/device-specific models where available.
+func BuildBARModelsForDevice(
+	bars []pci.BAR,
+	contents map[int][]byte,
+	profiles map[int]*donor.BARProfile,
+	classCode uint32,
+	vendorID uint16,
+	deviceID uint16,
+	preferredBIR int,
+) ([]*BARModel, error) {
 	byBIR := make(map[int]pci.BAR, len(bars))
 	for _, bar := range bars {
 		if bar.Index >= 0 && bar.Index < 6 {
@@ -116,7 +129,7 @@ func BuildBARModels(
 			}
 		}
 		if classSpecific {
-			model = BuildBARModel(data, classCode, profile)
+			model = BuildBARModelForDevice(data, classCode, vendorID, deviceID, profile)
 		} else if profile != nil && len(profile.Probes) > 0 && isProbeDataReliable(profile) {
 			model = SynthesizeBARModel(profile, 0)
 		}
@@ -160,6 +173,11 @@ func ModelForBIR(models []*BARModel, bir int) *BARModel {
 // BuildBARModel returns a register map from probe data or spec tables.
 // Returns nil for unknown device classes.
 func BuildBARModel(barData []byte, classCode uint32, profile *donor.BARProfile) *BARModel {
+	return BuildBARModelForDevice(barData, classCode, 0, 0, profile)
+}
+
+// BuildBARModelForDevice builds a model using the donor's PCI identity.
+func BuildBARModelForDevice(barData []byte, classCode uint32, vendorID, deviceID uint16, profile *donor.BARProfile) *BARModel {
 	// Use probe data when available, but bail if VFIO reported
 	// everything as writable (breaks CC->CSTS handshake etc).
 	if profile != nil && len(profile.Probes) > 0 {
@@ -175,7 +193,7 @@ func BuildBARModel(barData []byte, classCode uint32, profile *donor.BARProfile) 
 	}
 
 	// fall back to hardcoded spec tables
-	model := specBARModelForClass(classCode, barData)
+	model := specBARModelForDevice(classCode, vendorID, deviceID, barData)
 	if model != nil {
 		validateModel(model)
 	}
@@ -184,6 +202,10 @@ func BuildBARModel(barData []byte, classCode uint32, profile *donor.BARProfile) 
 
 // specBARModelForClass returns the hardcoded spec model for a class, or nil.
 func specBARModelForClass(classCode uint32, barData []byte) *BARModel {
+	return specBARModelForDevice(classCode, 0, 0, barData)
+}
+
+func specBARModelForDevice(classCode uint32, vendorID, deviceID uint16, barData []byte) *BARModel {
 	baseClass := (classCode >> 16) & 0xFF
 	subClass := (classCode >> 8) & 0xFF
 	progIF := classCode & 0xFF
@@ -193,7 +215,14 @@ func specBARModelForClass(classCode uint32, barData []byte) *BARModel {
 	case baseClass == 0x0C && subClass == 0x03 && progIF == 0x30:
 		return buildXHCIBARModel(barData)
 	case baseClass == 0x02 && subClass == 0x00:
-		return buildEthernetBARModel(barData)
+		switch vendorID {
+		case 0, 0x10EC:
+			return buildEthernetBARModelForDevice(barData, deviceID)
+		case 0x8086:
+			return buildIntelEthernetBARModel(barData)
+		default:
+			return nil // no fabricated register model for an unknown vendor
+		}
 	case baseClass == 0x04 && subClass == 0x03:
 		return buildAudioBARModel(barData)
 	}
@@ -463,63 +492,82 @@ func populateResetValues(regs []BARRegister, barData []byte) {
 	}
 }
 
-// RTL8125 register map (r8169 driver offsets).
+// Intel/e1000-compatible registers used by the VFIO-user Ethernet behavior.
+func buildIntelEthernetBARModel(barData []byte) *BARModel {
+	regs := []BARRegister{
+		{Offset: 0x00, Width: 4, Name: "CTRL", RWMask: 0xFFFFFFFF},
+		{Offset: 0x08, Width: 4, Name: "STATUS", Reset: 0x80080783, RWMask: 0},
+		{Offset: 0x14, Width: 4, Name: "EERD", RWMask: 0xFFFFFFFF},
+		{Offset: 0x20, Width: 4, Name: "MDIC", RWMask: 0xFFFFFFFF},
+		{Offset: 0xC0, Width: 4, Name: "ICR", W1CMask: 0xFFFFFFFF, IsRW1C: true},
+		{Offset: 0xD0, Width: 4, Name: "IMS", RWMask: 0xFFFFFFFF},
+	}
+	if !isBARDataAllFF(barData) {
+		populateResetValues(regs, barData)
+	}
+	return &BARModel{Size: len(barData), Registers: regs}
+}
+
+// r8169 register map shared by RTL8168/8111 and RTL8125 families.
 func buildEthernetBARModel(barData []byte) *BARModel {
+	return buildEthernetBARModelForDevice(barData, 0)
+}
+
+func buildEthernetBARModelForDevice(barData []byte, deviceID uint16) *BARModel {
 	regs := []BARRegister{
 		{Offset: 0x00, Width: 4, Name: "MAC0_3", RWMask: 0xFFFFFFFF},
 		{Offset: 0x04, Width: 4, Name: "MAC4_5", RWMask: 0xFFFFFFFF},
-		{Offset: 0x34, Width: 4, Name: "CHIPCMD_DW", RWMask: 0xFF000000}, // byte 0x37 = ChipCmd (RxEn|TxEn writable)
-		{Offset: 0x3C, Width: 4, Name: "INTRMASK", RWMask: 0xFFFFFFFF},
+		{Offset: 0x34, Width: 4, Name: "CHIPCMD_DW", RWMask: 0xFF000000}, // ChipCmd is byte 0x37
+		{Offset: 0x3C, Width: 4, Name: "INTRMASK_STATUS", RWMask: 0x0000FFFF, W1CMask: 0xFFFF0000, IsRW1C: true},
 		{Offset: 0x40, Width: 4, Name: "TXCONFIG", RWMask: 0x00FF0000},
 		{Offset: 0x44, Width: 4, Name: "RXCONFIG", RWMask: 0xFFFF7FFF},
-		{Offset: 0x48, Width: 4, Name: "TIMER", RWMask: 0xFFFFFFFF},
-		{Offset: 0x50, Width: 4, Name: "RXMAXSIZE", RWMask: 0x00003FFF},
-		{Offset: 0x58, Width: 4, Name: "CPLUSCMD", RWMask: 0x0000FFFF},
-		{Offset: 0x6C, Width: 4, Name: "PHYSTATUS", RWMask: 0x00000000},                // RO
-		{Offset: 0xDC, Width: 4, Name: "PHYAR", RWMask: 0xFFFFFFFF, IsFSMDriven: true}, // bit31 = ready
-		{Offset: 0xE0, Width: 4, Name: "ERIAR", RWMask: 0xFFFFFFFF, IsFSMDriven: true}, // bit31 = done
-		{Offset: 0xFC, Width: 4, Name: "RXMISSED", RWMask: 0x00000000},                 // RO
+		{Offset: 0x60, Width: 4, Name: "PHYAR", RWMask: 0xFFFFFFFF, IsFSMDriven: true},
+		{Offset: 0x6C, Width: 4, Name: "PHYSTATUS", RWMask: 0x00000000},
+		{Offset: 0x74, Width: 4, Name: "ERIAR", RWMask: 0xFFFFFFFF, IsFSMDriven: true},
+		{Offset: 0xD8, Width: 4, Name: "RXMAXSIZE_DW", RWMask: 0xFFFF0000}, // 16-bit register at 0xDA
+		{Offset: 0xE0, Width: 4, Name: "CPLUSCMD", RWMask: 0x00002063},
+	}
+	if devclass.IsRTL8125Family(deviceID) {
+		// RTL8125 moves the 32-bit interrupt mask to 0x38 and status to 0x3C.
+		regs[3].Name = "INTRSTATUS_8125"
+		regs[3].RWMask = 0
+		regs[3].W1CMask = 0xFFFFFFFF
+		regs = append(regs[:3], append([]BARRegister{
+			{Offset: 0x38, Width: 4, Name: "INTRMASK_8125", RWMask: 0xFFFFFFFF},
+		}, regs[3:]...)...)
 	}
 
-	populateResetValues(regs, barData)
+	// An all-ones snapshot is a failed MMIO read, not reset state.
+	if !isBARDataAllFF(barData) {
+		populateResetValues(regs, barData)
+	}
 
 	for i := range regs {
-		switch regs[i].Offset {
-		case 0x00:
+		switch regs[i].Name {
+		case "MAC0_3":
 			if regs[i].Reset == 0 {
 				regs[i].Reset = 0xBEADDE02
 			}
-		case 0x04:
+		case "MAC4_5":
 			if regs[i].Reset == 0 {
 				regs[i].Reset = 0x000000EF
 			}
-		case 0x34:
-			regs[i].Reset |= 0x0C000000 // RxEn | TxEn
-		case 0x40:
-			regs[i].Reset |= 0x2F000000 // 8125B revision
-		case 0x44:
+		case "CHIPCMD_DW":
+			regs[i].Reset |= 0x0C000000
+		case "RXCONFIG":
 			regs[i].Reset |= 0x00000E00
-		case 0x50:
-			regs[i].Reset |= 0x00003FFF
-		case 0x58:
+		case "RXMAXSIZE_DW":
+			regs[i].Reset |= 0x3FFF0000
+		case "CPLUSCMD":
 			regs[i].Reset |= 0x00002060
-		case 0x6C:
-			regs[i].Reset |= 0x00003010 // link + 2.5G + FDX
-		case 0xDC:
-			regs[i].Reset |= 0x80000000
-		case 0xE0:
+		case "PHYSTATUS":
+			regs[i].Reset |= 0x00000013 // LinkStatus | FullDup | 1000bpsF
+		case "PHYAR", "ERIAR":
 			regs[i].Reset |= 0x80000000
 		}
 	}
 
-	sz := len(barData)
-	// Do not force 4096 here. When donor barData is empty (len==0), Size starts at 0
-	// and is set to the final capped bar0Size by the caller (output/writer.go) if larger.
-	// This ensures Size is never forced to 4096 when donor data or Bar0Size is larger.
-	return &BARModel{
-		Size:      sz,
-		Registers: regs,
-	}
+	return &BARModel{Size: len(barData), Registers: regs}
 }
 
 // HD Audio BAR0. Sub-word regs packed into DWORDs for SV template.

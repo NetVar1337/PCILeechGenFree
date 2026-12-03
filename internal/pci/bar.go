@@ -1,6 +1,9 @@
 package pci
 
-import "fmt"
+import (
+	"fmt"
+	"os"
+)
 
 // BAR type constants
 const (
@@ -161,4 +164,56 @@ func ParseBARsFromSysfsResource(lines []string) []BAR {
 	}
 
 	return bars
+}
+
+const barSnapshotReadLimit = 65536
+
+// ReadBARResourceSnapshot reads a bounded snapshot from a sysfs resourceN file.
+func ReadBARResourceSnapshot(path string, maxSize int) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("open BAR resource: %w", err)
+	}
+	defer f.Close()
+
+	fi, err := f.Stat()
+	if err != nil {
+		return nil, fmt.Errorf("stat BAR resource: %w", err)
+	}
+	if fi.Size() == 0 {
+		return nil, fmt.Errorf("BAR resource is empty")
+	}
+
+	readSize := int(fi.Size())
+	if maxSize > 0 && readSize > maxSize {
+		readSize = maxSize
+	}
+	if readSize > barSnapshotReadLimit {
+		readSize = barSnapshotReadLimit
+	}
+
+	data, mmapErr := readBARResourceMmap(f, readSize)
+	if mmapErr == nil {
+		return data, nil
+	}
+
+	// Linux memory BARs normally lack a read callback; retain both errors so
+	// fallback EIO does not hide an exclusive-owner or mmap failure.
+	data, readErr := readBARSnapshotFallback(f, readSize)
+	if readErr != nil {
+		return nil, fmt.Errorf("mmap: %v; read: %w", mmapErr, readErr)
+	}
+	if len(data) == 0 {
+		return nil, fmt.Errorf("read returned no BAR data")
+	}
+	return data, nil
+}
+
+func readBARSnapshotFallback(f *os.File, size int) ([]byte, error) {
+	data := make([]byte, size)
+	n, err := f.Read(data)
+	if err != nil {
+		return nil, err
+	}
+	return data[:n], nil
 }

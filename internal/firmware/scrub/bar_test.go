@@ -40,6 +40,28 @@ func TestScrubBarContent_XHCI(t *testing.T) {
 	}
 }
 
+func TestScrubBarContent_EthernetUsesBAR2NotLargerMSIXBAR(t *testing.T) {
+	bar2 := make([]byte, 0x1000)
+	bar4 := make([]byte, 0x4000)
+	ScrubBarContentForDevice(map[int][]byte{2: bar2, 4: bar4}, 0x020000, 0x10EC, 0x8168, 0x4000)
+	if bar2[0x37] != 0x0C {
+		t.Error("Ethernet BAR2 was not scrubbed")
+	}
+	if bar4[0x37] != 0 {
+		t.Error("larger MSI-X BAR4 was incorrectly scrubbed as Ethernet registers")
+	}
+}
+
+func TestScrubBarContent_EthernetRejectsOtherVendors(t *testing.T) {
+	data := make([]byte, 0x1000)
+	ScrubBarContentForDevice(map[int][]byte{2: data}, 0x020000, 0x8086, 0x1533, 0x1000)
+	for i, b := range data {
+		if b != 0 {
+			t.Fatalf("Intel BAR was modified with Realtek state at 0x%X", i)
+		}
+	}
+}
+
 func TestScrubBarContent_NoData(t *testing.T) {
 	ScrubBarContent(nil, 0x010802, 0, 4096)
 	ScrubBarContent(map[int][]byte{}, 0x010802, 0, 4096)

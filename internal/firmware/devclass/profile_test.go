@@ -48,8 +48,8 @@ func TestProfileForClass_Ethernet(t *testing.T) {
 	if p.PreferredBAR != 2 {
 		t.Errorf("Ethernet PreferredBAR should be 2, got %d", p.PreferredBAR)
 	}
-	if p.MinBARSize != 65536 {
-		t.Errorf("Ethernet MinBARSize should be 65536, got %d", p.MinBARSize)
+	if p.MinBARSize != 4096 {
+		t.Errorf("Ethernet MinBARSize should support r8169 4KiB BARs, got %d", p.MinBARSize)
 	}
 }
 

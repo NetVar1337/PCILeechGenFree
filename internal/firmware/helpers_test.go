@@ -194,6 +194,19 @@ func TestCappedBAR0Size_LargeDonorNVMe(t *testing.T) {
 	}
 }
 
+func TestDonorBAR0Demand_IgnoresIOBAR(t *testing.T) {
+	ctx := &donor.DeviceContext{
+		BARs: []pci.BAR{
+			{Index: 0, Size: 1048576, Type: pci.BARTypeIO},
+			{Index: 2, Size: 4096, Type: pci.BARTypeMem32},
+		},
+		BARContents: map[int][]byte{2: make([]byte, 4096)},
+	}
+	if got := DonorBAR0Demand(ctx, &board.Board{BRAMSize: 4096}, 0); got != 4096 {
+		t.Errorf("DonorBAR0Demand = %d, want 4096; I/O BAR must not consume BRAM", got)
+	}
+}
+
 func TestMSIXPlacement_PostDoorbellNVMe_16k(t *testing.T) {
 	tableOff, pbaOff, _ := MSIXPlacement(16384, 16, 0x010802, 0)
 	if tableOff < 0x1000 {

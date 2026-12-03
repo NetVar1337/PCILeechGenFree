@@ -166,8 +166,8 @@ func TestValidateBARContents_AllFF_WiFi(t *testing.T) {
 
 func TestValidateBARContents_MixedFF_WiFi(t *testing.T) {
 	c := &Collector{}
-	bar2Data := make([]byte, 4096)
-	bar2Data[0] = 0x10
+	bar0Data := make([]byte, 4096)
+	bar0Data[0] = 0x10
 
 	ctx := &DeviceContext{
 		Device: pci.PCIDevice{
@@ -180,8 +180,8 @@ func TestValidateBARContents_MixedFF_WiFi(t *testing.T) {
 			{Index: 2, Type: pci.BARTypeMem64, Size: 16384},
 		},
 		BARContents: map[int][]byte{
-			0: makeAllFF(4096),
-			2: bar2Data,
+			0: bar0Data,
+			2: makeAllFF(4096),
 		},
 	}
 

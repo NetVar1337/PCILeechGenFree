@@ -229,7 +229,7 @@ func ethernetConfig() *SVGeneratorConfig {
 			Size: 4096,
 			Registers: []barmodel.BARRegister{
 				{Offset: 0x00, Width: 4, Name: "MAC0_3", RWMask: 0xFFFFFFFF, Reset: 0xBEADDE02},
-				{Offset: 0x6C, Width: 4, Name: "PHYSTATUS", RWMask: 0x00000000, Reset: 0x00003010},
+				{Offset: 0x6C, Width: 4, Name: "PHYSTATUS", RWMask: 0x00000000, Reset: 0x00000013},
 			},
 		},
 	}

@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/sercanarga/pcileechgen/internal/donor"
+	"github.com/sercanarga/pcileechgen/internal/util"
 )
 
 func TestBuildBARModel_NVMe(t *testing.T) {
@@ -223,8 +224,8 @@ func TestBuildBARModel_Ethernet_PHYStatus(t *testing.T) {
 	model := buildEthernetBARModel(nil)
 	for _, reg := range model.Registers {
 		if reg.Name == "PHYSTATUS" {
-			if reg.Reset&0x00003010 == 0 {
-				t.Error("PHYStatus should have link up + 2500Mbps + full-duplex")
+			if reg.Reset&0x00000013 != 0x13 {
+				t.Error("PHYStatus should have link up + 1GbE + full-duplex")
 			}
 			return
 		}
@@ -233,11 +234,13 @@ func TestBuildBARModel_Ethernet_PHYStatus(t *testing.T) {
 }
 
 func TestBuildBARModel_Ethernet_TxConfig(t *testing.T) {
-	model := buildEthernetBARModel(nil)
+	barData := make([]byte, 4096)
+	util.WriteLE32(barData, 0x40, 0x54100000) // RTL8168h XID
+	model := buildEthernetBARModel(barData)
 	for _, reg := range model.Registers {
 		if reg.Name == "TXCONFIG" {
-			if reg.Reset&0x2F000000 == 0 {
-				t.Error("TxConfig should have RTL8125B chip version")
+			if reg.Reset != 0x54100000 {
+				t.Errorf("TxConfig should preserve donor XID, got 0x%08X", reg.Reset)
 			}
 			return
 		}
@@ -262,8 +265,8 @@ func TestBuildBARModel_Ethernet_PHYAR(t *testing.T) {
 	model := buildEthernetBARModel(nil)
 	for _, reg := range model.Registers {
 		if reg.Name == "PHYAR" {
-			if reg.Offset != 0xDC {
-				t.Errorf("PHYAR offset: got 0x%X, want 0xDC", reg.Offset)
+			if reg.Offset != 0x60 {
+				t.Errorf("PHYAR offset: got 0x%X, want 0x60", reg.Offset)
 			}
 			if reg.Reset&0x80000000 == 0 {
 				t.Error("PHYAR should have ready bit set")

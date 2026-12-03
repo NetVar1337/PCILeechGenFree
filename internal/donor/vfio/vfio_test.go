@@ -663,8 +663,8 @@ func TestUnbindFromVFIO_FullFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := UnbindFromVFIO(bdf); err != nil {
-		t.Fatalf("UnbindFromVFIO failed: %v", err)
+	if err := UnbindFromVFIOWithReset(bdf); err != nil {
+		t.Fatalf("UnbindFromVFIOWithReset failed: %v", err)
 	}
 
 	if got, _ := os.ReadFile(filepath.Join(devDir, "driver_override")); string(got) != "\n" {
@@ -688,6 +688,95 @@ func TestUnbindFromVFIO_FullFlow(t *testing.T) {
 // The prior zero-byte driver_override bug must stay fixed (kernfs ignores
 // zero-length writes, leaving the override pinned to vfio-pci). Uses the full
 // fake bus so the whole flow runs cleanly.
+func TestUnbindFromVFIO_DoesNotResetByDefault(t *testing.T) {
+	tmp := t.TempDir()
+	SetSysfsBase(tmp)
+	SetPciBusPath(tmp)
+	defer ResetSysfsBase()
+
+	bdf := "0000:03:00.0"
+	devDir := filepath.Join(tmp, bdf)
+	if err := os.MkdirAll(devDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(devDir, "driver_override"), []byte("vfio-pci\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	resetPath := filepath.Join(devDir, "reset")
+	if err := os.WriteFile(resetPath, []byte("0"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	vfioDriver := filepath.Join(tmp, "drivers", "vfio-pci")
+	if err := os.MkdirAll(vfioDriver, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(vfioDriver, "unbind"), nil, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tmp, "drivers_probe"), nil, 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := UnbindFromVFIO(bdf); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(resetPath); string(got) != "0" {
+		t.Errorf("reset = %q, want untouched reset file for non-NVMe recovery", got)
+	}
+}
+
+func TestPrepareBARRead_VerifiesPowerAndMemorySpace(t *testing.T) {
+	tmp := t.TempDir()
+	SetSysfsBase(tmp)
+	defer ResetSysfsBase()
+	bdf := "0000:03:00.0"
+	devDir := filepath.Join(tmp, bdf)
+	if err := os.MkdirAll(filepath.Join(devDir, "power"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(devDir, "power", "control"), []byte("auto"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(devDir, "power_state"), []byte("D0\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	config := make([]byte, 256)
+	if err := os.WriteFile(filepath.Join(devDir, "config"), config, 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := PrepareBARRead(bdf); err != nil {
+		t.Fatalf("PrepareBARRead failed: %v", err)
+	}
+	config, _ = os.ReadFile(filepath.Join(devDir, "config"))
+	if config[4]&0x06 != 0x06 {
+		t.Errorf("COMMAND = 0x%02x, want Memory Space and Bus Master set", config[4])
+	}
+	if got, _ := os.ReadFile(filepath.Join(devDir, "power", "control")); string(got) != "on" {
+		t.Errorf("power/control = %q, want on", got)
+	}
+}
+
+func TestPrepareBARRead_RejectsD3cold(t *testing.T) {
+	tmp := t.TempDir()
+	SetSysfsBase(tmp)
+	defer ResetSysfsBase()
+	bdf := "0000:03:00.0"
+	devDir := filepath.Join(tmp, bdf)
+	if err := os.MkdirAll(filepath.Join(devDir, "power"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(devDir, "power", "control"), []byte("auto"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(devDir, "power_state"), []byte("D3cold\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := PrepareBARRead(bdf); err == nil || !containsStr(err.Error(), "D3cold") {
+		t.Fatalf("PrepareBARRead error = %v, want actionable D3cold failure", err)
+	}
+}
+
 func TestUnbindFromVFIO_BusPathsAreConfigurable(t *testing.T) {
 	tmp := t.TempDir()
 	SetSysfsBase(tmp)

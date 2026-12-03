@@ -341,6 +341,7 @@ func TestXHCIStrategy_ScrubBAR_TooShort(t *testing.T) {
 func TestEthernetStrategy_ScrubBAR(t *testing.T) {
 	s := &ethernetStrategy{}
 	data := make([]byte, 0x100)
+	binary.LittleEndian.PutUint32(data[0x40:0x44], 0x54100000) // RTL8168h XID
 
 	s.ScrubBAR(data)
 
@@ -355,39 +356,25 @@ func TestEthernetStrategy_ScrubBAR(t *testing.T) {
 		t.Errorf("ChipCmd should be 0x0C, got 0x%02X", data[0x37])
 	}
 
-	// PHYStatus at 0x6C
-	phySts := uint32(data[0x6C]) | uint32(data[0x6D])<<8 | uint32(data[0x6E])<<16 | uint32(data[0x6F])<<24
-	if phySts != 0x00003010 {
-		t.Errorf("PHYStatus should be 0x3010, got 0x%08X", phySts)
+	// PHYStatus at 0x6C: link, full duplex, and 1GbE.
+	phySts := binary.LittleEndian.Uint32(data[0x6C:0x70])
+	if phySts != 0x00000013 {
+		t.Errorf("PHYStatus should be 0x13, got 0x%08X", phySts)
 	}
 
-	// TxConfig at 0x40
-	txCfg := uint32(data[0x40]) | uint32(data[0x41])<<8 | uint32(data[0x42])<<16 | uint32(data[0x43])<<24
-	if txCfg != 0x2F000000 {
-		t.Errorf("TxConfig should be 0x2F000000, got 0x%08X", txCfg)
+	if txCfg := binary.LittleEndian.Uint32(data[0x40:0x44]); txCfg != 0x54100000 {
+		t.Errorf("TxConfig XID must be preserved, got 0x%08X", txCfg)
 	}
-
-	// RxMaxSize at 0x50
-	rxMax := uint32(data[0x50]) | uint32(data[0x51])<<8 | uint32(data[0x52])<<16 | uint32(data[0x53])<<24
-	if rxMax != 0x00003FFF {
-		t.Errorf("RxMaxSize should be 0x3FFF, got 0x%08X", rxMax)
+	if rxMax := binary.LittleEndian.Uint16(data[0xDA:0xDC]); rxMax != 0x3FFF {
+		t.Errorf("RxMaxSize should be 0x3FFF, got 0x%04X", rxMax)
 	}
-
-	// CPlusCmd at 0x58
-	cpCmd := uint32(data[0x58]) | uint32(data[0x59])<<8 | uint32(data[0x5A])<<16 | uint32(data[0x5B])<<24
-	if cpCmd != 0x00002060 {
+	if cpCmd := binary.LittleEndian.Uint32(data[0xE0:0xE4]); cpCmd != 0x00002060 {
 		t.Errorf("CPlusCmd should be 0x2060, got 0x%08X", cpCmd)
 	}
-
-	// ERIAR at 0xE0 - completed flag
-	eriar := uint32(data[0xE0]) | uint32(data[0xE1])<<8 | uint32(data[0xE2])<<16 | uint32(data[0xE3])<<24
-	if eriar&0x80000000 == 0 {
+	if eriar := binary.LittleEndian.Uint32(data[0x74:0x78]); eriar&0x80000000 == 0 {
 		t.Errorf("ERIAR should have completed bit set, got 0x%08X", eriar)
 	}
-
-	// PHYAR at 0xDC - ready flag
-	phyar := uint32(data[0xDC]) | uint32(data[0xDD])<<8 | uint32(data[0xDE])<<16 | uint32(data[0xDF])<<24
-	if phyar&0x80000000 == 0 {
+	if phyar := binary.LittleEndian.Uint32(data[0x60:0x64]); phyar&0x80000000 == 0 {
 		t.Errorf("PHYAR should have ready bit set, got 0x%08X", phyar)
 	}
 }
@@ -641,7 +628,7 @@ func TestEthernetStrategy_PostInitRegisters(t *testing.T) {
 	if chipCmdDW&0x0C000000 == 0 {
 		t.Error("ChipCmd RxEn+TxEn should be set in DWORD MSB")
 	}
-	if phySts&0x3010 == 0 {
+	if phySts&0x13 != 0x13 {
 		t.Error("PHYStatus link+speed+duplex should be set")
 	}
 }

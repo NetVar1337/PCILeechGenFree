@@ -135,6 +135,29 @@ func TestCheckBARAccessibility_SkipsDisabledAndMissing(t *testing.T) {
 	}
 }
 
+func TestCheckBARAccessibility_RejectsAllFF(t *testing.T) {
+	tmpDir := t.TempDir()
+	SetSysfsBase(tmpDir)
+	defer ResetSysfsBase()
+	bdf := "0000:03:00.0"
+	devDir := mkFakeDev(t, tmpDir, bdf)
+	data := make([]byte, 4096)
+	for i := range data {
+		data[i] = 0xFF
+	}
+	if err := os.WriteFile(filepath.Join(devDir, "resource0"), data, 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	results := CheckBARAccessibility(bdf)
+	if len(results) != 1 || results[0].Accessible {
+		t.Fatalf("all-0xFF BAR passed accessibility check: %+v", results)
+	}
+	if !containsStr(results[0].Error, "all 0xFF") {
+		t.Errorf("error = %q, want all-0xFF diagnosis", results[0].Error)
+	}
+}
+
 func TestRunDiagnostics_AloneD0BoundToVFIO(t *testing.T) {
 	tmpDir := t.TempDir()
 	SetSysfsBase(tmpDir)
@@ -179,8 +202,8 @@ func TestRunDiagnostics_AloneD0BoundToVFIO(t *testing.T) {
 
 	if r, ok := findDiag(results, "BAR0"); !ok {
 		t.Fatal("missing BAR0 result")
-	} else if !r.Passed || !containsStr(r.Message, "accessible") {
-		t.Errorf("BAR0 = %+v, want Passed accessible", r)
+	} else if !r.Passed || !containsStr(r.Message, "read") {
+		t.Errorf("BAR0 = %+v, want Passed with a real read", r)
 	}
 }
 

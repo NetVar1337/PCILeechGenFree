@@ -468,7 +468,7 @@ func (ow *OutputWriter) writeConfigSpaceArtifacts(ctx *donor.DeviceContext, scru
 	}
 	bar0Size := firmware.CappedBAR0Size(ctx, b, msixTableSize)
 
-	scrub.ScrubBarContent(ctx.BARContents, ctx.Device.ClassCode, ctx.Device.VendorID, bar0Size)
+	scrub.ScrubBarContentForDevice(ctx.BARContents, ctx.Device.ClassCode, ctx.Device.VendorID, ctx.Device.DeviceID, bar0Size)
 	if err := ow.writeFile("pcileech_bar_zero4k.coe",
 		codegen.GenerateBarContentCOE(ctx.BARContents, firmware.CappedBAR0Size(ctx, b, msixTableSize))); err != nil {
 		return fmt.Errorf("failed to write bar zero COE: %w", err)

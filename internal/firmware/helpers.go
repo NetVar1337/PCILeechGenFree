@@ -120,7 +120,7 @@ func DonorBAR0Demand(ctx *donor.DeviceContext, b *board.Board, msixTableSize int
 		// Also consider declared BAR sizes (from resource or parsed); catches
 		// cases where contents may be partial but BAR register encoded a large size.
 		for _, bar := range ctx.BARs {
-			if !bar.IsDisabled() && int(bar.Size) > demand {
+			if bar.IsMemory() && !bar.IsDisabled() && int(bar.Size) > demand {
 				demand = int(bar.Size)
 			}
 		}

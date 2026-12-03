@@ -118,8 +118,8 @@ static void ethernet_link_status_and_reset(void **state)
     (void)state;
     assert_int_equal(load_fixture_model("ethernet", &model, err, sizeof(err)), 0);
     assert_int_equal(behavior_ethernet_create(model, &behavior, err, sizeof(err)), 0);
-    assert_int_equal(behavior.read(behavior.state, 0, 0x6c, &value, 4), 4);
-    assert_int_equal(value, 0x3010);
+    assert_int_equal(behavior.read(behavior.state, 0, 0x08, &value, 4), 4);
+    assert_int_equal(value, 0x80080783); /* Intel STATUS reset value */
     command = (1u << 26) | (1u << 21);
     assert_int_equal(behavior.write(behavior.state, 0, 0x20, &command, 4), 4);
     assert_int_equal(behavior.read(behavior.state, 0, 0x20, &value, 4), 4);

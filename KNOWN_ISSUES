@@ -1,7 +1,11 @@
 problem: "device data collection failed" / BAR reads all 0xFF
-cause: donor is in D3 sleep, IOMMU is off, or the donor is not bound to vfio-pci.
-fix: enable IOMMU in GRUB (intel_iommu=on / amd_iommu=on iommu=pt), update-grub
-     + reboot, wake the device to D0, bind it to vfio-pci, turn Secure Boot off.
+cause: the donor is runtime-suspended or in D3, PCI memory decode is off, or
+       the native driver exclusively owns the BAR. IOMMU alone does not prevent
+       CPU MMIO reads; a successful r8169/vfio-pci bind is not proof of D0.
+fix: run pcileechgen check --bdf <BDF> for a real read + power/decode report.
+     The collector disables runtime PM and verifies D0/COMMAND.MEM before each
+     access phase. For a persistent native-driver mapping failure, use a separate
+     donor or capture offline with --from-json. Do not repeatedly FLR the donor.
 
 problem: "VFIO_GROUP_SET_CONTAINER: invalid argument"
 cause: the donor shares its IOMMU group with devices still on native drivers.

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/sercanarga/pcileechgen/internal/donor/vfio"
 	"github.com/sercanarga/pcileechgen/internal/pci"
 )
 
@@ -14,6 +15,8 @@ import (
 func createMockSysfs(t *testing.T) string {
 	t.Helper()
 	base := t.TempDir()
+	vfio.SetSysfsBase(base)
+	t.Cleanup(vfio.ResetSysfsBase)
 
 	// Create a mock device: 0000:03:00.0
 	devDir := filepath.Join(base, "0000:03:00.0")
@@ -29,8 +32,15 @@ func createMockSysfs(t *testing.T) string {
 	writeFile(t, devDir, "subsystem_device", "0x0001\n")
 	writeFile(t, devDir, "revision", "0x03\n")
 
+	writeFile(t, devDir, "power_state", "D0\n")
+	if err := os.MkdirAll(filepath.Join(devDir, "power"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, devDir, filepath.Join("power", "control"), "on\n")
+
 	// Write mock config space (256 bytes)
 	configData := make([]byte, 256)
+	configData[4] = 0x06    // Memory Space + Bus Master
 	configData[0] = 0x86    // Vendor ID low
 	configData[1] = 0x80    // Vendor ID high
 	configData[2] = 0x33    // Device ID low

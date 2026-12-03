@@ -7,11 +7,29 @@ import (
 )
 
 func ScrubBarContent(barContents map[int][]byte, classCode uint32, vendorID uint16, bramSize int) {
-	ScrubBarContentWithBRAM(barContents, classCode, vendorID, bramSize)
+	ScrubBarContentForDevice(barContents, classCode, vendorID, 0, bramSize)
 }
 
 func ScrubBarContentWithBRAM(barContents map[int][]byte, classCode uint32, vendorID uint16, bramSize int) {
+	ScrubBarContentForDevice(barContents, classCode, vendorID, 0, bramSize)
+}
+
+func ScrubBarContentForDevice(barContents map[int][]byte, classCode uint32, vendorID, deviceID uint16, bramSize int) {
+	strategy := devclass.StrategyForClassAndVendor(classCode, vendorID)
+	if strategy == nil {
+		return
+	}
+
 	data := firmware.LargestBar(barContents)
+	if strategy.DeviceClass() == devclass.ClassEthernet {
+		if vendorID != 0 && vendorID != 0x10EC {
+			return // never apply r8169 register scrubbing to another vendor
+		}
+		// r8169 uses BAR2 for registers; BAR4 is commonly the larger MSI-X BAR.
+		if preferred := strategy.Profile().PreferredBAR; len(barContents[preferred]) > 0 {
+			data = barContents[preferred]
+		}
+	}
 	if data == nil {
 		return
 	}
@@ -19,12 +37,7 @@ func ScrubBarContentWithBRAM(barContents map[int][]byte, classCode uint32, vendo
 		data = data[:bramSize]
 	}
 
-	strategy := devclass.StrategyForClassAndVendor(classCode, vendorID)
-	if strategy == nil {
-		return
-	}
-
-	strategy.ScrubBAR(data)
+	devclass.ScrubBARForDevice(strategy, data, deviceID)
 
 	if strategy.DeviceClass() == devclass.ClassXHCI {
 		scrubXHCIBar0(data, bramSize)

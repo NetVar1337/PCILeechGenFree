@@ -5,11 +5,14 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/sercanarga/pcileechgen/internal/pci"
 )
 
 type BARStatus struct {
 	Index      int
 	Size       uint64
+	BytesRead  int
 	Accessible bool
 	Error      string
 }
@@ -39,31 +42,47 @@ func ListIOMMUGroupDevices(bdf string) ([]string, error) {
 	return devices, nil
 }
 
-// CheckBARAccessibility tries to open each BAR resource file.
+// CheckBARAccessibility performs a small read instead of treating open(2) as
+// proof that the device responds. No register writes are performed.
 func CheckBARAccessibility(bdf string) []BARStatus {
 	var results []BARStatus
-	for i := 0; i < 6; i++ {
+	for i := range 6 {
 		resPath := filepath.Join(sysfsBase, bdf, fmt.Sprintf("resource%d", i))
 		info, err := os.Stat(resPath)
-		if err != nil {
-			continue // BAR doesn't exist or is disabled
+		if err != nil || info.Size() == 0 {
+			continue
 		}
 		status := BARStatus{Index: i, Size: uint64(info.Size())}
-		if info.Size() == 0 {
-			continue // disabled BAR
-		}
-
-		f, err := os.Open(resPath)
-		if err != nil {
-			status.Accessible = false
-			status.Error = err.Error()
-		} else {
+		data, readErr := pci.ReadBARResourceSnapshot(resPath, 4096)
+		status.BytesRead = len(data)
+		switch {
+		case readErr != nil:
+			status.Error = readErr.Error()
+			if driver := BoundDriver(bdf); driver != "" && driver != "vfio-pci" {
+				status.Error += fmt.Sprintf(" (native driver %q may exclusively own this BAR)", driver)
+			}
+		case len(data) == 0:
+			status.Error = "read returned no data"
+		case allBytesFF(data):
+			status.Error = "read returned all 0xFF (device asleep, decode disabled, or not responding)"
+		default:
 			status.Accessible = true
-			f.Close()
 		}
 		results = append(results, status)
 	}
 	return results
+}
+
+func allBytesFF(data []byte) bool {
+	if len(data) == 0 {
+		return false
+	}
+	for _, b := range data {
+		if b != 0xFF {
+			return false
+		}
+	}
+	return true
 }
 
 type DiagnosticResult struct {
@@ -146,7 +165,7 @@ func RunDiagnostics(bdf string) []DiagnosticResult {
 		if bs.Accessible {
 			results = append(results, DiagnosticResult{
 				fmt.Sprintf("BAR%d", bs.Index), true,
-				fmt.Sprintf("accessible (%d bytes)", bs.Size),
+				fmt.Sprintf("read %d bytes successfully (BAR size %d)", bs.BytesRead, bs.Size),
 			})
 		} else {
 			results = append(results, DiagnosticResult{
