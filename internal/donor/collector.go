@@ -139,7 +139,7 @@ func (c *Collector) validateBARContents(ctx *DeviceContext) error {
 
 	if allMemoryBARsFF && barCriticalClass(ctx.Device.ClassCode) {
 		return fmt.Errorf(
-			"All %d eligible memory BAR(s) returned 0xFF for class 0x%06X (driver %q). "+
+			"all %d eligible memory BAR(s) returned 0xFF for class 0x%06X (driver %q). "+
 				"The device is not responding to CPU MMIO reads - possible causes:\n"+
 				"  • device left D0 or runtime-suspended after a driver transition\n"+
 				"  • PCI Command Register memory space is disabled\n"+

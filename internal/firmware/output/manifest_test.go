@@ -77,7 +77,7 @@ func TestGenerateManifest_WithSrcDir(t *testing.T) {
 
 	found := false
 	for _, f := range m.Files {
-		if f.Name == filepath.Join("src", "test.sv") {
+		if f.Name == "src/test.sv" {
 			found = true
 			break
 		}

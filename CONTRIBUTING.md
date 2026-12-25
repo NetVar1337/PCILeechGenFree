@@ -31,6 +31,14 @@ make test-quick
 
 The quick tier covers only utilities, color handling, and board metadata. It does **not** validate the CLI, donor collection, firmware generation, Linux-specific paths, HDL behavior, device compatibility, or synthesis. A pass is a useful first check, not release approval.
 
+For the broader portable package regressions also run by Windows CI:
+
+```sh
+go test -count=1 ./internal/donor ./internal/donor/vfio ./internal/firmware/output ./internal/vivado
+```
+
+This command works in PowerShell or a Linux shell. Linux sysfs fixtures and live-profiling tests are selected only on Linux, where the existing Ubuntu CI job still runs them. Portable serialization, validation, and process-reporting tests remain available on Windows. The Vivado startup test uses a local copy of the Go test executable, not a Vivado installation or POSIX shell. Passing these package tests does not imply Windows VFIO or hardware support.
+
 ## Test the packages you change
 
 Choose package paths from the files you changed and include their affected callers. For example, a board metadata change can be checked in either PowerShell or a Linux shell with:

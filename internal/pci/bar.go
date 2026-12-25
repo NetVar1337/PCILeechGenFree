@@ -201,7 +201,7 @@ func ReadBARResourceSnapshot(path string, maxSize int) ([]byte, error) {
 	// fallback EIO does not hide an exclusive-owner or mmap failure.
 	data, readErr := readBARSnapshotFallback(f, readSize)
 	if readErr != nil {
-		return nil, fmt.Errorf("mmap: %v; read: %w", mmapErr, readErr)
+		return nil, fmt.Errorf("mmap: %w; read: %w", mmapErr, readErr)
 	}
 	if len(data) == 0 {
 		return nil, fmt.Errorf("read returned no BAR data")

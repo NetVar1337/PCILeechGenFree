@@ -67,11 +67,11 @@ func (ow *OutputWriter) WriteAll(ctx *donor.DeviceContext, b *board.Board) error
 		return fmt.Errorf("prepare output directory: %w", err)
 	}
 	parent := filepath.Dir(target)
-	if err := os.MkdirAll(parent, 0755); err != nil {
-		return fmt.Errorf("create output parent: %w", err)
+	if mkdirErr := os.MkdirAll(parent, 0755); mkdirErr != nil {
+		return fmt.Errorf("create output parent: %w", mkdirErr)
 	}
-	if err := validateRealDirectory(parent, "output parent"); err != nil {
-		return err
+	if validationErr := validateRealDirectory(parent, "output parent"); validationErr != nil {
+		return validationErr
 	}
 	stage, err := os.MkdirTemp(parent, "."+filepath.Base(target)+".tmp-")
 	if err != nil {
@@ -176,8 +176,8 @@ func (ow *OutputWriter) validateOutputTarget() (string, error) {
 	if target == filepath.Dir(target) {
 		return "", fmt.Errorf("refusing filesystem root as output directory")
 	}
-	if err := validateExistingOutputAncestor(target); err != nil {
-		return "", err
+	if validationErr := validateExistingOutputAncestor(target); validationErr != nil {
+		return "", validationErr
 	}
 	info, err := os.Lstat(target)
 	if os.IsNotExist(err) {
@@ -220,8 +220,8 @@ func publishOutputDirectory(stage, target string) error {
 	hadTarget := false
 	if _, err := os.Lstat(target); err == nil {
 		hadTarget = true
-		if err := os.Rename(target, backup); err != nil {
-			return fmt.Errorf("move previous output aside: %w", err)
+		if renameErr := os.Rename(target, backup); renameErr != nil {
+			return fmt.Errorf("move previous output aside: %w", renameErr)
 		}
 	} else if !os.IsNotExist(err) {
 		return fmt.Errorf("inspect output target: %w", err)
@@ -255,17 +255,17 @@ func (ow *OutputWriter) prepareOutputDir() error {
 	if target == filepath.Dir(target) {
 		return fmt.Errorf("refusing filesystem root as output directory")
 	}
-	if err := validateExistingOutputAncestor(target); err != nil {
-		return err
+	if validationErr := validateExistingOutputAncestor(target); validationErr != nil {
+		return validationErr
 	}
 
 	info, err := os.Lstat(target)
 	if os.IsNotExist(err) {
-		if err := os.MkdirAll(target, 0755); err != nil {
-			return fmt.Errorf("create output directory: %w", err)
+		if mkdirErr := os.MkdirAll(target, 0755); mkdirErr != nil {
+			return fmt.Errorf("create output directory: %w", mkdirErr)
 		}
-		if err := validateRealDirectory(target, "output directory"); err != nil {
-			return err
+		if validationErr := validateRealDirectory(target, "output directory"); validationErr != nil {
+			return validationErr
 		}
 		marker := filepath.Join(target, outputOwnershipMarker)
 		if _, markerErr := os.Lstat(marker); !os.IsNotExist(markerErr) {
@@ -274,8 +274,8 @@ func (ow *OutputWriter) prepareOutputDir() error {
 			}
 			return fmt.Errorf("output ownership marker unexpectedly exists: %s", marker)
 		}
-		if err := os.WriteFile(marker, []byte(outputOwnershipContent), 0644); err != nil {
-			return fmt.Errorf("write output ownership marker: %w", err)
+		if writeErr := os.WriteFile(marker, []byte(outputOwnershipContent), 0644); writeErr != nil {
+			return fmt.Errorf("write output ownership marker: %w", writeErr)
 		}
 	} else if err != nil {
 		return fmt.Errorf("inspect output directory: %w", err)
