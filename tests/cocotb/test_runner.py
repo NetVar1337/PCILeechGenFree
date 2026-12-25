@@ -50,6 +50,8 @@ class OutputGuardTests(unittest.TestCase):
             Path("."),
             Path("tests"),
             Path("tests/cocotb"),
+            Path("tests/COCOTB/out_matrix"),
+            Path("C:tests/cocotb/out_matrix"),
             Path("tests/cocotb/out_matrix/.."),
             Path("tests/cocotb/out_matrix/child"),
             self.output,

@@ -66,9 +66,9 @@ async def reset(dut):
     for _ in range(200): await RisingEdge(dut.clk)
 
 
-async def read_bar(dut, addr, tag, bar=0):
+async def read_bar(dut, addr, tag, bar=0, *, timeout=10000):
     await send(dut, mrd3(addr=addr, tag=tag), bar=bar)
-    cpls = await recv_all(dut)
+    cpls = await recv_all(dut, timeout=timeout)
     if not cpls:
         return None
     return bswap32(cpls[0][3])

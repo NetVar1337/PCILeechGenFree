@@ -86,9 +86,8 @@ def _validate_exact_repo_relative(
     *,
     repo_root: Path = ROOT,
 ) -> Path:
-    raw_text = os.fspath(raw_path)
     expected_text = expected.as_posix()
-    if raw_path.is_absolute() or raw_text != expected_text:
+    if raw_path.as_posix() != expected_text:
         raise MatrixError(
             f"path must be the canonical repository-relative path {expected_text!r}"
         )
