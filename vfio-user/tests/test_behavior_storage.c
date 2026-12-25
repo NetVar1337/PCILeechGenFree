@@ -108,8 +108,8 @@ static void xhci_init_checkpoint(struct device_behavior *behavior, struct json_o
     if (!json_object_object_get_ex(checkpoint, "mask", &mask_field)) {
         transferred = behavior->write(behavior->state, 0, offset, &expected, sizeof(expected));
         if (transferred != (ssize_t)sizeof(expected))
-            fail_msg("%s %s BAR0+0x%04" PRIx64 ": write of 0x%08" PRIx32 " returned %zd",
-                     step, reg, offset, expected, transferred);
+            fail_msg("%s %s BAR0+0x%04" PRIx64 ": write of 0x%08" PRIx32 " returned %" PRIdMAX,
+                     step, reg, offset, expected, (intmax_t)transferred);
         return;
     }
 
@@ -117,9 +117,9 @@ static void xhci_init_checkpoint(struct device_behavior *behavior, struct json_o
     uint32_t mask = (uint32_t)json_object_get_uint64(mask_field);
     transferred = behavior->read(behavior->state, 0, offset, &actual, sizeof(actual));
     if (transferred != (ssize_t)sizeof(actual))
-        fail_msg("%s %s BAR0+0x%04" PRIx64 ": read returned %zd on poll 1; "
+        fail_msg("%s %s BAR0+0x%04" PRIx64 ": read returned %" PRIdMAX " on poll 1; "
                  "expected 0x%08" PRIx32 " with mask 0x%08" PRIx32,
-                 step, reg, offset, transferred, expected, mask);
+                 step, reg, offset, (intmax_t)transferred, expected, mask);
     if ((actual & mask) != expected)
         fail_msg("%s %s BAR0+0x%04" PRIx64 ": expected 0x%08" PRIx32 " with mask 0x%08" PRIx32
                  " after 1 poll, last value 0x%08" PRIx32,
