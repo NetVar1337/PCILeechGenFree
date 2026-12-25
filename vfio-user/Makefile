@@ -20,6 +20,7 @@ override VFIO_TEST_FIXTURE_ROOT := $(abspath $(CURDIR)/build/test-fixtures)
 VFIO_TEST_FIXTURE_NAMES := audio ethernet generic gpu multibar nvme sata thunderbolt wifi xhci
 VFIO_TEST_FIXTURE_GUARD := $(CURDIR)/tests/test_fixture_root_guard.py
 VFIO_TEST_GENERATOR := $(ROOT_DIR)/bin/pcileechgen
+XHCI_INIT_SEQUENCE := $(ROOT_DIR)/testdata/xhci_init.json
 
 TARGET = build/vfio-device
 SRC = src/main.c src/vfio_device.c src/device_model.c src/behavior_static.c src/behavior_nvme.c src/behavior_hda.c src/behavior_gpu.c src/behavior_ahci.c src/behavior_xhci.c src/behavior_ethernet.c
@@ -102,9 +103,10 @@ build/test_behavior_gpu: tests/test_behavior_gpu.c tests/fixture_path.h src/beha
 test-behavior-gpu: test-fixtures build/test_behavior_gpu
 	VFIO_TEST_FIXTURE_ROOT="$(VFIO_TEST_FIXTURE_ROOT)" ./build/test_behavior_gpu
 
-build/test_behavior_storage: tests/test_behavior_storage.c tests/fixture_path.h src/behavior_ahci.c src/behavior_xhci.c src/behavior_static.c src/behavior_nvme.c src/behavior_hda.c src/behavior_gpu.c src/behavior_ethernet.c src/device_model.c include/device_behavior.h include/device_model.h
+build/test_behavior_storage: tests/test_behavior_storage.c tests/fixture_path.h src/behavior_ahci.c src/behavior_xhci.c src/behavior_static.c src/behavior_nvme.c src/behavior_hda.c src/behavior_gpu.c src/behavior_ethernet.c src/device_model.c include/device_behavior.h include/device_model.h $(XHCI_INIT_SEQUENCE)
 	mkdir -p build
 	$(CC) $(CFLAGS) $(SANITIZE) \
+		-DXHCI_INIT_SEQUENCE='"$(XHCI_INIT_SEQUENCE)"' \
 		$$(pkg-config --cflags cmocka json-c openssl) -o $@ \
 		tests/test_behavior_storage.c src/behavior_ahci.c src/behavior_xhci.c \
 		src/behavior_static.c src/behavior_nvme.c src/behavior_hda.c src/behavior_gpu.c src/behavior_ethernet.c src/device_model.c \

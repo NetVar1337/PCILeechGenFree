@@ -1,0 +1,16 @@
+[
+  {"step": "initial-command", "register": "USBCMD", "offset": 32, "value": 1, "mask": 1},
+  {"step": "request-halt", "register": "USBCMD", "offset": 32, "value": 0},
+  {"step": "controller-halted", "register": "USBSTS", "offset": 36, "value": 1, "mask": 1},
+  {"step": "request-reset", "register": "USBCMD", "offset": 32, "value": 2},
+  {"step": "reset-self-cleared", "register": "USBCMD", "offset": 32, "value": 0, "mask": 3},
+  {"step": "ready-after-reset", "register": "USBSTS", "offset": 36, "value": 1, "mask": 2049},
+  {"step": "program-command-ring", "register": "CRCR_LO", "offset": 56, "value": 40960},
+  {"step": "command-ring-readback", "register": "CRCR_LO", "offset": 56, "value": 40960, "mask": 4294967295},
+  {"step": "program-device-context", "register": "DCBAAP_LO", "offset": 80, "value": 45056},
+  {"step": "device-context-readback", "register": "DCBAAP_LO", "offset": 80, "value": 45056, "mask": 4294967295},
+  {"step": "configure-slots", "register": "CONFIG", "offset": 88, "value": 32},
+  {"step": "slot-count-readback", "register": "CONFIG", "offset": 88, "value": 32, "mask": 255},
+  {"step": "request-run", "register": "USBCMD", "offset": 32, "value": 5},
+  {"step": "controller-running", "register": "USBSTS", "offset": 36, "value": 0, "mask": 1}
+]

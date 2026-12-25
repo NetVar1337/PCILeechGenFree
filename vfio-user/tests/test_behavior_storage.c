@@ -1,11 +1,13 @@
 #include <stdarg.h>
 #include <stddef.h>
 #include <setjmp.h>
+#include <inttypes.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include <cmocka.h>
+#include <json-c/json.h>
 
 #include "device_behavior.h"
 #include "device_model.h"
@@ -82,28 +84,74 @@ static void ahci_reset_self_clears(void **state)
 }
 
 
-static void xhci_reset_and_run_state(void **state)
+static struct json_object *require_field(struct json_object *checkpoint, const char *name,
+                                         enum json_type type)
+{
+    struct json_object *field = NULL;
+
+    assert_true(json_object_object_get_ex(checkpoint, name, &field));
+    assert_true(json_object_is_type(field, type));
+    return field;
+}
+
+
+static void xhci_init_checkpoint(struct device_behavior *behavior, struct json_object *checkpoint)
+{
+    const char *step = json_object_get_string(require_field(checkpoint, "step", json_type_string));
+    const char *reg = json_object_get_string(require_field(checkpoint, "register", json_type_string));
+    uint64_t offset = json_object_get_uint64(require_field(checkpoint, "offset", json_type_int));
+    uint32_t expected = (uint32_t)json_object_get_uint64(require_field(checkpoint, "value", json_type_int));
+    struct json_object *mask_field = NULL;
+    uint32_t actual = 0;
+    ssize_t transferred;
+
+    if (!json_object_object_get_ex(checkpoint, "mask", &mask_field)) {
+        transferred = behavior->write(behavior->state, 0, offset, &expected, sizeof(expected));
+        if (transferred != (ssize_t)sizeof(expected))
+            fail_msg("%s %s BAR0+0x%04" PRIx64 ": write of 0x%08" PRIx32 " returned %zd",
+                     step, reg, offset, expected, transferred);
+        return;
+    }
+
+    assert_true(json_object_is_type(mask_field, json_type_int));
+    uint32_t mask = (uint32_t)json_object_get_uint64(mask_field);
+    transferred = behavior->read(behavior->state, 0, offset, &actual, sizeof(actual));
+    if (transferred != (ssize_t)sizeof(actual))
+        fail_msg("%s %s BAR0+0x%04" PRIx64 ": read returned %zd on poll 1; "
+                 "expected 0x%08" PRIx32 " with mask 0x%08" PRIx32,
+                 step, reg, offset, transferred, expected, mask);
+    if ((actual & mask) != expected)
+        fail_msg("%s %s BAR0+0x%04" PRIx64 ": expected 0x%08" PRIx32 " with mask 0x%08" PRIx32
+                 " after 1 poll, last value 0x%08" PRIx32,
+                 step, reg, offset, expected, mask, actual);
+}
+
+
+static void xhci_register_init(void **state)
 {
     struct device_model *model = NULL;
     struct device_behavior behavior = {0};
     char err[256] = {0};
-    uint32_t command;
+    struct json_object *sequence;
+    size_t count;
 
     (void)state;
+    sequence = json_object_from_file(XHCI_INIT_SEQUENCE);
+    if (sequence == NULL)
+        fail_msg("cannot read %s: %s", XHCI_INIT_SEQUENCE, json_util_get_last_err());
+    assert_true(json_object_is_type(sequence, json_type_array));
+    count = json_object_array_length(sequence);
+    assert_true(count > 0);
     assert_int_equal(load_fixture_model("xhci", &model, err, sizeof(err)), 0);
     assert_int_equal(behavior_xhci_create(model, &behavior, err, sizeof(err)), 0);
     assert_int_equal(read32(&behavior, 0x00), 0x01100020);
-    command = 2;
-    assert_int_equal(behavior.write(behavior.state, 0, 0x20, &command, 4), 4);
-    assert_int_equal(read32(&behavior, 0x20) & 2, 0);
-    assert_int_equal(read32(&behavior, 0x24) & 0x801, 1);
-    command = 1;
-    assert_int_equal(behavior.write(behavior.state, 0, 0x20, &command, 4), 4);
-    assert_int_equal(read32(&behavior, 0x24) & 1, 0);
+    for (size_t index = 0; index < count; index++)
+        xhci_init_checkpoint(&behavior, json_object_array_get_idx(sequence, index));
     assert_int_equal(read32(&behavior, 0x10), 0x00100001);
     assert_int_equal(read32(&behavior, 0x40), 2);
     behavior.destroy(behavior.state);
     device_model_free(model);
+    json_object_put(sequence);
 }
 
 
@@ -184,7 +232,7 @@ int main(void)
 {
     const struct CMUnitTest tests[] = {
         cmocka_unit_test(ahci_reset_self_clears),
-        cmocka_unit_test(xhci_reset_and_run_state),
+        cmocka_unit_test(xhci_register_init),
         cmocka_unit_test(ethernet_link_status_and_reset),
         cmocka_unit_test(ethernet_descriptor_loopback),
     };

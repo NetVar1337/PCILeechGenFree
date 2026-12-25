@@ -205,3 +205,14 @@ jobs:
 
       - name: Run stable hermetic Cocotb matrix
         run: make cocotb-test-stable COCOTB_PYTHON=python3.13
+
+      - name: Upload Cocotb failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: cocotb-failure-diagnostics
+          path: |
+            tests/cocotb/out_matrix/generation.log
+            tests/cocotb/out_matrix/summary.tsv
+            tests/cocotb/out_matrix/*/simulation.log
+            tests/cocotb/out_matrix/*/results.xml

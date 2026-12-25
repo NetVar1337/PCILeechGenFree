@@ -13,6 +13,7 @@ pcileech_datastore/
 *.json
 !internal/board/boards.json
 !testdata/donors/*.json
+!testdata/xhci_init.json
 
 # Go
 *.exe
