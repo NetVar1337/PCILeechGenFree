@@ -2,8 +2,11 @@ package vivado
 
 import (
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +14,17 @@ import (
 	"github.com/sercanarga/pcileechgen/internal/board"
 	"github.com/sercanarga/pcileechgen/internal/donor"
 )
+
+func TestMain(m *testing.M) {
+	// The startup test re-executes a copy of this binary as a tool fixture,
+	// avoiding a POSIX shell dependency on Windows.
+	if os.Getenv("PCILEECHGEN_TEST_VIVADO_STARTUP_FAILURE") == "1" &&
+		strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe") == "vivado" {
+		fmt.Fprintln(os.Stderr, `application-specific initialization failed: couldn't load file "librdi_commontasks.so": libtinfo.so.5: cannot open shared object file: No such file or directory`)
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
 
 func TestFindValidation(t *testing.T) {
 	// Non-existent path should fail
@@ -39,7 +53,7 @@ func TestVivadoBinaryPath(t *testing.T) {
 	}
 
 	path := v.BinaryPath()
-	expected := "/tools/Xilinx/Vivado/2022.2/bin/vivado"
+	expected := filepath.FromSlash("/tools/Xilinx/Vivado/2022.2/bin/vivado")
 	if path != expected {
 		t.Errorf("BinaryPath() = %q, want %q", path, expected)
 	}
@@ -123,14 +137,31 @@ func TestRunTCL_ReturnsError_whenVivadoStartupFails(t *testing.T) {
 	if err := os.MkdirAll(binDir, 0755); err != nil {
 		t.Fatal(err)
 	}
-	vivadoPath := filepath.Join(binDir, "vivado")
-	script := `#!/bin/sh
-echo 'application-specific initialization failed: couldn'\''t load file "librdi_commontasks.so": libtinfo.so.5: cannot open shared object file: No such file or directory' >&2
-exit 0
-`
-	if err := os.WriteFile(vivadoPath, []byte(script), 0755); err != nil {
-		t.Fatal(err)
+	executable, executableErr := os.Executable()
+	if executableErr != nil {
+		t.Fatal(executableErr)
 	}
+	source, sourceErr := os.Open(executable)
+	if sourceErr != nil {
+		t.Fatal(sourceErr)
+	}
+	defer source.Close()
+	binaryName := "vivado"
+	if runtime.GOOS == "windows" {
+		binaryName += ".exe"
+	}
+	fixture, openErr := os.OpenFile(filepath.Join(binDir, binaryName), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0755)
+	if openErr != nil {
+		t.Fatal(openErr)
+	}
+	defer fixture.Close()
+	if _, copyErr := io.Copy(fixture, source); copyErr != nil {
+		t.Fatal(copyErr)
+	}
+	if closeErr := fixture.Close(); closeErr != nil {
+		t.Fatal(closeErr)
+	}
+	t.Setenv("PCILEECHGEN_TEST_VIVADO_STARTUP_FAILURE", "1")
 
 	v := &Vivado{Path: installDir, Version: filepath.Base(installDir)}
 	workDir := t.TempDir()

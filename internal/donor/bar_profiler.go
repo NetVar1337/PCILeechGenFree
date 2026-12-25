@@ -28,18 +28,6 @@ func NewBARProfiler() *BARProfiler { return &BARProfiler{} }
 // NewActiveBARProfiler enables write/readback probing.
 func NewActiveBARProfiler() *BARProfiler { return &BARProfiler{active: true} }
 
-func snapshotRegisters(mem []byte, size int) []BARProbeResult {
-	numRegs := size / 4
-	probes := make([]BARProbeResult, 0, numRegs)
-	for off := 0; off < numRegs*4; off += 4 {
-		probes = append(probes, BARProbeResult{
-			Offset:   uint32(off),
-			Original: binary.LittleEndian.Uint32(mem[off : off+4]),
-		})
-	}
-	return probes
-}
-
 // ProfileBARFromBuffer runs probing against an in-memory buffer (for tests).
 func ProfileBARFromBuffer(buf []byte, barIndex int) *BARProfile {
 	profile := &BARProfile{

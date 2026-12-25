@@ -3,10 +3,23 @@
 package donor
 
 import (
+	"encoding/binary"
 	"fmt"
 	"os"
 	"syscall"
 )
+
+func snapshotRegisters(mem []byte, size int) []BARProbeResult {
+	numRegs := size / 4
+	probes := make([]BARProbeResult, 0, numRegs)
+	for off := 0; off < numRegs*4; off += 4 {
+		probes = append(probes, BARProbeResult{
+			Offset:   uint32(off),
+			Original: binary.LittleEndian.Uint32(mem[off : off+4]),
+		})
+	}
+	return probes
+}
 
 // ProfileBAR profiles each complete DWORD in a BAR.
 func (p *BARProfiler) ProfileBAR(resourcePath string, barIndex, maxSize int) (*BARProfile, error) {
