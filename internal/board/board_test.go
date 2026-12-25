@@ -1,6 +1,7 @@
 package board
 
 import (
+	"path/filepath"
 	"testing"
 )
 
@@ -48,37 +49,37 @@ func TestBoardPaths(t *testing.T) {
 
 	// Simple board (no SubDir)
 	b, _ := Find("PCIeSquirrel")
-	if b.LibPath(libDir) != libDir+"/PCIeSquirrel" {
+	if b.LibPath(libDir) != filepath.Join(libDir, "PCIeSquirrel") {
 		t.Errorf("LibPath() = %q", b.LibPath(libDir))
 	}
-	if b.TCLPath(libDir) != libDir+"/PCIeSquirrel/vivado_generate_project.tcl" {
+	if b.TCLPath(libDir) != filepath.Join(libDir, "PCIeSquirrel", "vivado_generate_project.tcl") {
 		t.Errorf("TCLPath() = %q", b.TCLPath(libDir))
 	}
-	if b.SrcPath(libDir) != libDir+"/PCIeSquirrel/src" {
+	if b.SrcPath(libDir) != filepath.Join(libDir, "PCIeSquirrel", "src") {
 		t.Errorf("SrcPath() = %q", b.SrcPath(libDir))
 	}
 
 	// Board with SubDir (CaptainDMA)
 	cdma, _ := Find("CaptainDMA_100T")
-	if cdma.LibPath(libDir) != libDir+"/CaptainDMA/100t484-1" {
+	if cdma.LibPath(libDir) != filepath.Join(libDir, "CaptainDMA", "100t484-1") {
 		t.Errorf("CaptainDMA_100T LibPath() = %q", cdma.LibPath(libDir))
 	}
-	if cdma.SrcPath(libDir) != libDir+"/CaptainDMA/100t484-1/src" {
+	if cdma.SrcPath(libDir) != filepath.Join(libDir, "CaptainDMA", "100t484-1", "src") {
 		t.Errorf("CaptainDMA_100T SrcPath() = %q", cdma.SrcPath(libDir))
 	}
-	if cdma.TCLPath(libDir) != libDir+"/CaptainDMA/100t484-1/vivado_generate_project_captaindma_100t.tcl" {
+	if cdma.TCLPath(libDir) != filepath.Join(libDir, "CaptainDMA", "100t484-1", "vivado_generate_project_captaindma_100t.tcl") {
 		t.Errorf("CaptainDMA_100T TCLPath() = %q", cdma.TCLPath(libDir))
 	}
 
 	// Board with source tree nested below project TCL scripts (ZDMA)
 	zdma, _ := Find("ZDMA")
-	if zdma.BuildTCLPath(libDir) != libDir+"/ZDMA/vivado_build_100t.tcl" {
+	if zdma.BuildTCLPath(libDir) != filepath.Join(libDir, "ZDMA", "vivado_build_100t.tcl") {
 		t.Errorf("ZDMA BuildTCLPath() = %q", zdma.BuildTCLPath(libDir))
 	}
-	if zdma.SrcPath(libDir) != libDir+"/ZDMA/100T/src" {
+	if zdma.SrcPath(libDir) != filepath.Join(libDir, "ZDMA", "100T", "src") {
 		t.Errorf("ZDMA SrcPath() = %q", zdma.SrcPath(libDir))
 	}
-	if zdma.IPPath(libDir) != libDir+"/ZDMA/100T/ip" {
+	if zdma.IPPath(libDir) != filepath.Join(libDir, "ZDMA", "100T", "ip") {
 		t.Errorf("ZDMA IPPath() = %q", zdma.IPPath(libDir))
 	}
 }
@@ -94,12 +95,12 @@ func TestBoardIPPath(t *testing.T) {
 	libDir := "/path/to/lib/pcileech-fpga"
 
 	b, _ := Find("PCIeSquirrel")
-	if b.IPPath(libDir) != libDir+"/PCIeSquirrel/ip" {
+	if b.IPPath(libDir) != filepath.Join(libDir, "PCIeSquirrel", "ip") {
 		t.Errorf("IPPath() = %q", b.IPPath(libDir))
 	}
 
 	cdma, _ := Find("CaptainDMA_100T")
-	if cdma.IPPath(libDir) != libDir+"/CaptainDMA/100t484-1/ip" {
+	if cdma.IPPath(libDir) != filepath.Join(libDir, "CaptainDMA", "100t484-1", "ip") {
 		t.Errorf("CaptainDMA_100T IPPath() = %q", cdma.IPPath(libDir))
 	}
 }

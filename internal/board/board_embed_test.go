@@ -1,6 +1,7 @@
 package board
 
 import (
+	"path/filepath"
 	"testing"
 )
 
@@ -98,23 +99,23 @@ func TestBoard_Paths(t *testing.T) {
 	}
 
 	src := b.SrcPath("/fpga")
-	if src != "/fpga/CaptainDMA/100t484-1/src" {
+	if src != filepath.Join("/fpga", "CaptainDMA", "100t484-1", "src") {
 		t.Errorf("SrcPath = %q", src)
 	}
 	ip := b.IPPath("/fpga")
-	if ip != "/fpga/CaptainDMA/100t484-1/ip" {
+	if ip != filepath.Join("/fpga", "CaptainDMA", "100t484-1", "ip") {
 		t.Errorf("IPPath = %q", ip)
 	}
 	tcl := b.TCLPath("/fpga")
-	if tcl != "/fpga/CaptainDMA/100t484-1/vivado_generate_project.tcl" {
+	if tcl != filepath.Join("/fpga", "CaptainDMA", "100t484-1", "vivado_generate_project.tcl") {
 		t.Errorf("TCLPath = %q", tcl)
 	}
 	build := b.BuildTCLPath("/fpga")
-	if build != "/fpga/CaptainDMA/100t484-1/vivado_build.tcl" {
+	if build != filepath.Join("/fpga", "CaptainDMA", "100t484-1", "vivado_build.tcl") {
 		t.Errorf("BuildTCLPath = %q", build)
 	}
 	lib := b.LibPath("/fpga")
-	if lib != "/fpga/CaptainDMA/100t484-1" {
+	if lib != filepath.Join("/fpga", "CaptainDMA", "100t484-1") {
 		t.Errorf("LibPath = %q", lib)
 	}
 }
@@ -127,19 +128,19 @@ func TestBoard_SourceSubDirPaths(t *testing.T) {
 		BuildTCL:     "vivado_build_100t.tcl",
 	}
 
-	if got := b.SourceBasePath("/fpga"); got != "/fpga/ZDMA/100T" {
+	if got := b.SourceBasePath("/fpga"); got != filepath.Join("/fpga", "ZDMA", "100T") {
 		t.Errorf("SourceBasePath = %q", got)
 	}
-	if got := b.SrcPath("/fpga"); got != "/fpga/ZDMA/100T/src" {
+	if got := b.SrcPath("/fpga"); got != filepath.Join("/fpga", "ZDMA", "100T", "src") {
 		t.Errorf("SrcPath = %q", got)
 	}
-	if got := b.IPPath("/fpga"); got != "/fpga/ZDMA/100T/ip" {
+	if got := b.IPPath("/fpga"); got != filepath.Join("/fpga", "ZDMA", "100T", "ip") {
 		t.Errorf("IPPath = %q", got)
 	}
-	if got := b.TCLPath("/fpga"); got != "/fpga/ZDMA/vivado_generate_project_100t.tcl" {
+	if got := b.TCLPath("/fpga"); got != filepath.Join("/fpga", "ZDMA", "vivado_generate_project_100t.tcl") {
 		t.Errorf("TCLPath = %q", got)
 	}
-	if got := b.BuildTCLPath("/fpga"); got != "/fpga/ZDMA/vivado_build_100t.tcl" {
+	if got := b.BuildTCLPath("/fpga"); got != filepath.Join("/fpga", "ZDMA", "vivado_build_100t.tcl") {
 		t.Errorf("BuildTCLPath = %q", got)
 	}
 }
@@ -151,11 +152,11 @@ func TestBoard_PathsNoSubDir(t *testing.T) {
 	}
 
 	src := b.SrcPath("/fpga")
-	if src != "/fpga/PCIeSquirrel/src" {
+	if src != filepath.Join("/fpga", "PCIeSquirrel", "src") {
 		t.Errorf("SrcPath = %q", src)
 	}
 	build := b.BuildTCLPath("/fpga")
-	if build != "/fpga/PCIeSquirrel/vivado_build.tcl" {
+	if build != filepath.Join("/fpga", "PCIeSquirrel", "vivado_build.tcl") {
 		t.Errorf("BuildTCLPath should default, got %q", build)
 	}
 }

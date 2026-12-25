@@ -1,10 +1,11 @@
-.PHONY: build test lint clean install fixtures hdl-lint early-access cocotb-bootstrap cocotb-test cocotb-test-stable cocotb-clean
+.PHONY: build test-quick test test-coverage lint clean install fixtures hdl-lint early-access cocotb-bootstrap cocotb-test cocotb-test-stable cocotb-clean fmt vet release-build check
 
 override BINARY_NAME := pcileechgen
 override BUILD_DIR := bin
 GO=go
 GOFLAGS=-trimpath
 LDFLAGS=-s -w
+GOLANGCI_LINT_VERSION := $(strip $(file <.golangci-version))
 
 COCOTB_PYTHON ?= python3.13
 COCOTB_VENV := bin/cocotb-venv
@@ -19,7 +20,11 @@ LDFLAGS += -X github.com/sercanarga/pcileechgen/internal/version.Version=$(VERSI
 build:
 	$(GO) build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o $(BUILD_DIR)/$(BINARY_NAME) ./cmd/pcileechgen/
 
-# Run all tests
+# Portable smoke tests only; no hardware, external tools, or race/CGO requirement.
+test-quick:
+	$(GO) test ./internal/util ./internal/color ./internal/board
+
+# Full Go tests on Linux; Tcl and CGO for the race detector are required.
 test:
 	$(GO) test -race -count=1 ./...
 
@@ -28,9 +33,9 @@ test-coverage:
 	$(GO) test -race -coverprofile=coverage.out ./...
 	$(GO) tool cover -html=coverage.out -o coverage.html
 
-# Run linter
+# Use the same pinned linter locally and in CI; Go caches the tool build.
 lint:
-	golangci-lint run ./...
+	$(GO) run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION) run ./...
 
 # Clean build artifacts
 clean:

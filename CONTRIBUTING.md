@@ -1,0 +1,83 @@
+# Contributing
+
+Start with the portable tests below. They need **Go >=1.26.2**, as declared in [go.mod](go.mod), and no administrator/root access, PCI hardware, VFIO, Vivado, Python, C compiler, or CGO. Use Cursor or any editor; open the repository root so Go can find the module. Git is needed to obtain or update the source, not to run these tests.
+
+Keep host security protections enabled. Software-only contribution checks are not a reason to collect a donor, bind devices, flash firmware, or change device history. See [KNOWN_ISSUES](KNOWN_ISSUES) for safe diagnostic boundaries and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) before importing or redistributing external material.
+
+## Run the portable quick tests
+
+Run all commands from the repository root. `go mod download` downloads the dependencies recorded by the module manifests into Go's module cache; it does not install Vivado or Python packages. Initial dependency/toolchain downloads need network access. Install a suitable Go version first, especially if automatic toolchain downloads are disabled.
+
+### Windows PowerShell
+
+```powershell
+go version
+go mod download
+go test ./internal/util ./internal/color ./internal/board
+```
+
+Go must be on `PATH`; reopen the terminal after installing it. Make is not required on Windows for this tier. These are the same package tests used by Windows CI, without `-race` and without a CGO requirement.
+
+### Linux
+
+With Go and GNU Make available:
+
+```sh
+go mod download
+make test-quick
+```
+
+`make test-quick` runs exactly `go test ./internal/util ./internal/color ./internal/board`. The direct Go command also works without Make.
+
+The quick tier covers only utilities, color handling, and board metadata. It does **not** validate the CLI, donor collection, firmware generation, Linux-specific paths, HDL behavior, device compatibility, or synthesis. A pass is a useful first check, not release approval.
+
+## Test the packages you change
+
+Choose package paths from the files you changed and include their affected callers. For example, a board metadata change can be checked in either PowerShell or a Linux shell with:
+
+```sh
+go test ./internal/board
+```
+
+For a change shared by utilities and color handling:
+
+```sh
+go test ./internal/util ./internal/color
+```
+
+For other packages, use their actual module-relative paths and inspect their test prerequisites first. Narrowing the package list must not replace coverage of affected callers. Record the command and any skipped tests in the pull request. Windows tests do not exercise files selected by Linux build tags; use Linux for those changes rather than treating a cross-platform pass as equivalent.
+
+## Choose wider checks on Linux
+
+These are separate tiers, not additional portable setup steps. Use a Linux environment with the prerequisites for the checks you select.
+
+| Check | Command | Requirements and scope |
+| --- | --- | --- |
+| Full Go tests | `make test` | Runs `go test -race -count=1 ./...`. Needs Linux for Linux-specific coverage, a supported race-detector platform, CGO enabled, and a compatible C compiler. Install Tcl (`tclsh`) for generated-Tcl tests. Some Go tests also invoke Verilator and a native compiler when available; review skip messages. |
+| Go coverage | `make test-coverage` | Race-enabled Go tests with the same platform/tool caveats; writes coverage output and an HTML report. |
+| Go lint | `make lint` | Runs the v2 golangci-lint release pinned in [.golangci-version](.golangci-version) through `go run`; no global golangci-lint install is needed. The first run downloads/builds the tool. Use this target locally as CI does; do not substitute an arbitrary installed version. |
+| Combined Go checks | `make check` | Vet, pinned lint, and full Go tests; not an HDL or hardware test. |
+| Generated HDL lint | `make hdl-lint` | Go, GNU Make, Bash/POSIX utilities, Python 3, Verilator, and initialized FPGA source submodule. Uses repository fixtures; see [scripts/hdl-lint.sh](scripts/hdl-lint.sh). |
+| Cocotb stable matrix | `make cocotb-test-stable` | Linux-style Make/shell environment, Go, initialized FPGA source submodule, Verilator with timing support, native C++ build tools, and Python 3.9–3.13 with `venv` and pip. Defaults to `python3.13`; installs the pinned [Python requirements](tests/cocotb/requirements.txt) in `bin/cocotb-venv`. |
+
+On distributions using apt, Tcl is typically provided by `tcl`, and the C/C++ compiler and Make by `build-essential`; use your distribution's supported packages. Missing `tclsh` or simulator tools can skip tests, so a successful Go exit status alone does not prove those checks ran. Vivado is **not** a prerequisite for the quick tier or fixture-based HDL/Cocotb checks; actual synthesis is outside this contributor quick start.
+
+Initialize only the source submodule needed for the wider fixture/HDL checks:
+
+```sh
+git submodule update --init --recursive
+```
+
+It is not needed by the three quick-test packages. A source archive without submodule metadata must obtain the matching submodule revision through its source distributor; do not assume an empty `lib/pcileech-fpga` directory is usable.
+
+Cocotb configuration lives in the root [Makefile](Makefile), [tests/cocotb/Makefile](tests/cocotb/Makefile), and [run_matrix.py](tests/cocotb/run_matrix.py). The stable target selects `generic xhci wifi sata gpu`; `make cocotb-test` defaults to that same selection. It is not an all-device matrix or a compatibility promise. The runner enforces Python 3.9–3.13; a newer system Python is not a substitute. For another installed supported interpreter, select it explicitly, for example:
+
+```sh
+make cocotb-test-stable COCOTB_PYTHON=python3.12
+```
+
+Optional native/VM checks under [vfio-user/Makefile](vfio-user/Makefile) have their own compiler, json-c, OpenSSL, cmocka, libvfio-user, and VM/container prerequisites as applicable; they are not part of `make test-quick` or the Go race-test command. Consult their Makefile and [Dockerfile](vfio-user/Dockerfile) before selecting them. No device or host-security changes are required for this guide.
+
+## Prepare a focused change
+
+Follow existing package conventions and keep unrelated generated output out of the patch. Explain the user-visible behavior, the affected packages, the checks actually run, and any skipped/tool-dependent coverage. Do not claim a quick-test pass validates full Linux, HDL, synthesis, or hardware behavior. Preserve existing license notices and review new dependencies and submodule updates against the third-party inventory.

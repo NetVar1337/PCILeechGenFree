@@ -1,67 +1,124 @@
-problem: "device data collection failed" / BAR reads all 0xFF
-cause: the donor is runtime-suspended or in D3, PCI memory decode is off, or
-       the native driver exclusively owns the BAR. IOMMU alone does not prevent
-       CPU MMIO reads; a successful r8169/vfio-pci bind is not proof of D0.
-fix: run pcileechgen check --bdf <BDF> for a real read + power/decode report.
-     The collector disables runtime PM and verifies D0/COMMAND.MEM before each
-     access phase. For a persistent native-driver mapping failure, use a separate
-     donor or capture offline with --from-json. Do not repeatedly FLR the donor.
+KNOWN ISSUES AND SAFE DIAGNOSTICS
+================================
 
-problem: "VFIO_GROUP_SET_CONTAINER: invalid argument"
-cause: the donor shares its IOMMU group with devices still on native drivers.
-fix: move the whole group to vfio-pci, or isolate the donor (ACS).
+These are reported symptoms and current scope limitations, not confirmed root
+causes for every system. Possible explanations below are hypotheses until logs
+or other existing evidence support them. This page is not a hardware-operation
+or recovery procedure. Portable contributor tests are in CONTRIBUTING.md.
 
-problem: PC crashes / hard reboot during build
-cause: a memory conflict - usually the OS/boot drive got bound to VFIO, or a
-       shared group. Look for MCE / "probe failed -22" in journalctl.
-fix: never bind the drive you boot from; use a separate donor; isolate the group.
+SAFETY FIRST
+------------
+Keep Core Isolation, DMA protection, IOMMU and PCIe ACS isolation enabled. Do not
+weaken protections to make a device enumerate or a memory-access test pass.
+Never use an OS/boot device, its controller, or another essential host device as
+a donor. Do not automatically rebind an entire IOMMU group or clear Windows
+device history. After a crash, hard reboot, or machine-check error, stop hardware
+experiments; preserve evidence and obtain a platform-specific review before
+continuing. Do not repeatedly reset, reconnect, or reflash a failing device.
 
-problem: "card in sleep mode"
-cause: runtime PM or the host driver keeps the donor in D3.
-fix: disable runtime PM, keep the donor in D0, bind it to vfio-pci.
+REPORT USEFUL EVIDENCE
+----------------------
+Include the project revision, OS/kernel version, relevant tool versions, exact
+error text, and sanitized logs from the failed run. Retain the original evidence
+privately; redact serial numbers, host identifiers, credentials, and captured
+device/user data from public reports. Existing kernel logs, Windows Device
+Manager status, SetupAPI installation logs, build logs, and crash dumps can help
+distinguish a software error from a platform, driver, or toolchain issue. Do not
+collect additional live device data merely to reproduce a dangerous failure.
 
-problem: Live / USB-boot Ubuntu
-cause: live-USB + VFIO is unreliable.
-fix: do a real install to disk.
+COLLECTION AND HOST SYMPTOMS
+---------------------------
+* "device data collection failed" / BAR reads all 0xFF:
+  This does not identify one cause. Possible explanations include an unavailable
+  or suspended device, a power/decode state problem, or a driver/mapping issue.
+  An existing D0/COMMAND.MEM report and the preceding collector/kernel messages
+  may narrow the cause. A successful driver bind alone is not proof the device
+  was usable. IOMMU configuration alone does not explain every CPU MMIO failure.
+  Prefer software-only investigation using already available sanitized fixtures;
+  do not repeatedly reset the donor or change protections to obtain reads.
 
-problem: Vivado "exit status 1" / "Invalid XML token"
-cause: a corrupted Vivado install (device parts / XML), not the tool.
-fix: reinstall Vivado cleanly; --skip-vivado proves the artifacts are fine.
+* "VFIO_GROUP_SET_CONTAINER: invalid argument":
+  This can indicate an IOMMU-group ownership or platform-configuration issue;
+  the error alone is not proof. Record the existing group membership, driver
+  ownership information, and accompanying kernel messages for review. Group
+  isolation is a safety boundary, not a reason to rebind every device or bypass
+  ACS isolation. Stop if the group contains essential host devices.
 
-problem: Vivado license lost under sudo
-cause: sudo strips PATH / XILINXD_LICENSE_FILE.
-fix: pass them back: sudo env PATH="$PATH" XILINXD_LICENSE_FILE="$..." \
-     ./bin/pcileechgen build ...  (latest build also recovers them itself)
+* PC crash / hard reboot during a build:
+  The previous label "memory conflict" is not an established diagnosis. Device
+  ownership conflicts, shared resources, driver faults, and hardware faults are
+  possibilities. Preserve crash evidence and kernel messages such as MCE or
+  "probe failed -22" if present; neither message uniquely establishes a cause.
+  Stop after the crash. Never bind the boot device or its controller to VFIO.
 
-problem: donor BAR > board BRAM -> [FAIL]
-cause: the donor BAR is bigger than the board can emulate.
-fix: pick a smaller-BAR donor or a bigger board
+* "card in sleep mode":
+  A low-power state or driver policy is a possible explanation, not proof.
+  Preserve existing power-state and driver diagnostics; do not disable runtime
+  power management or force a new binding as a blanket troubleshooting step.
 
-problem: Windows Code 10 "cannot start"  (most common report)
-cause: the clone loads but doesn't behave like the real device BAR0 reads FF,
-       MSI-X/interrupt setup fails, or device-type emulation is incomplete.
-       Often hidden: stale Windows device history.
-fix: try a network / audio / wifi donor first (NVMe and xHCI hit Code 10 until
-     done); run tools/cleanup_device_history.ps1 (Admin) then reboot; Core
-     Isolation off; correct BIOS.
+* Live / USB-boot Ubuntu:
+  Reports from live systems do not establish that every live-USB setup is
+  unreliable. Live and installed environments can differ in persistence,
+  drivers, permissions, and tool availability. Record which environment was
+  used; the portable Go tests do not require either a live or dedicated install.
 
-problem: stale device metadata / wrong driver after reflash
-cause: Windows caches PCI device info in the registry.
-fix: run the bundled cleanup_device_history utility, reboot, reconnect.
+TOOLCHAIN AND CAPACITY SYMPTOMS
+-----------------------------
+* Vivado "exit status 1" / "Invalid XML token":
+  The exit code is generic. The first detailed error in the Vivado log matters;
+  installation/device-part metadata, input paths, or generated inputs may be
+  involved. Record the Vivado version and relevant log excerpt. Artifact-only
+  generation succeeding does not prove synthesis inputs or the install correct.
+  Follow the vendor's supported installation diagnostics rather than assuming
+  reinstalling is always necessary.
 
-problem: yellow triangle / device not recognized after flash
-cause: a partial flash image, or the device needs repo enhancements.
-fix: rewrite the firmware with a working flasher; get a steady green light first.
+* Vivado license unavailable in an elevated process:
+  Environment differences can affect tool and license discovery. Compare the
+  tool-discovery and license diagnostics already recorded, without publishing
+  license secrets. Use vendor-supported environment/license configuration; do
+  not elevate or forward arbitrary user environments merely to bypass an error.
 
-problem: lone-dma-test shows BAD DTB / can't find ntoskrnl
-cause: usually BIOS / Windows DMA settings, not the firmware.
-fix: recheck BIOS + Windows settings; compare to a known-good firmware.
+* Donor BAR exceeds board BRAM / capacity validation fails:
+  This is a supported capacity limit, not a transient error. Preserve the size
+  report and board identifier. Do not bypass the validation or force truncation
+  to treat an unsupported combination as supported.
 
-Note (scope): NVMe emulation has an admin queue, one I/O queue pair, and a
-bounded BRAM-backed namespace. It is not a full copy of the donor disk.
-The namespace is board-scaled (8,192 or 32,768 words on supported boards) and
-NVMe builds are rejected on 35T/50T boards without enough block RAM.
+WINDOWS AND POST-BUILD SYMPTOMS
+------------------------------
+* Windows Code 10 "cannot start":
+  Enumeration does not establish full device behavior. Incomplete device-class
+  behavior, register responses, interrupts, driver compatibility, or platform
+  policy may be involved. Device history is only one hypothesis, not a default
+  diagnosis. Preserve Device Manager status and SetupAPI/driver logs. Do not
+  disable Core Isolation or DMA protections, switch donor classes as a generic
+  fix, or run automatic device-history cleanup.
 
-Note (not a bug): xHCI (USB) emulation is partial.
-Clones enumerate, but host read/write + doorbell gaps remain, so USBXHCI often
-hits Code 10 (e.g. VIA VL805). Targeted this cycle.
+* Stale device metadata / unexpected driver after a firmware change:
+  Windows caching or driver matching may be relevant, but confirm through the
+  existing device instance and installation logs. Use supported OS/vendor
+  diagnostics and seek a case-specific review before making device changes.
+  Automatic registry/history removal is not recommended here.
+
+* Yellow warning icon / device not recognized after a firmware change:
+  A warning icon is not proof of an incomplete image. Driver, image, platform,
+  and compatibility issues need separate evidence. Preserve the device status,
+  existing build/validation logs, and supplied artifact identifiers. A status
+  LED is not an integrity check. This page does not prescribe reflashing.
+
+* External memory-access test reports BAD DTB / cannot find ntoskrnl:
+  These messages are outside the portable test scope and do not establish a
+  firmware defect or a BIOS/Windows misconfiguration. Record the external tool
+  version and sanitized error if reporting it. Do not change DMA protections,
+  isolation, or other security settings to make the test succeed.
+
+SUPPORTED LIMITATIONS
+---------------------
+* NVMe support is a bounded BRAM-backed model, not a copy of the donor disk or
+  a complete NVMe implementation. It has an admin queue and one I/O queue pair;
+  capacity and board-resource checks constrain supported combinations.
+* xHCI/USB behavior is partial. Enumeration is not evidence that host data
+  transfers and doorbell handling are complete; Code 10 has been reported.
+  There is no promise of completion in a particular release.
+* Passing the three portable Go packages says nothing about these hardware
+  symptoms. Full Go, HDL, simulation, and synthesis checks cover different
+  layers and must not be presented as proof of real-device compatibility.

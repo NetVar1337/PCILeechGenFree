@@ -23,7 +23,7 @@ SPECIAL THANKS
 
 PREREQUISITES
 -------------
-  - Go 1.26+
+  - Go >=1.26.2 (the minimum in go.mod)
   - Linux with IOMMU/VFIO enabled
   - Vivado 2023.2 (for synthesis)
 
@@ -125,16 +125,33 @@ OUTPUT
 
 DEVELOPMENT
 -----------
-  make test           run all tests
-  make test-coverage  tests with coverage report
-  make lint           run linter
-  make check          vet + lint + test
+  Start with [CONTRIBUTING.md](CONTRIBUTING.md) for editor setup, prerequisites
+  and platform-specific commands. Cursor or any editor is sufficient.
+
+  Portable quick tests need Go >=1.26.2, not administrator access, hardware,
+  Linux/VFIO, Vivado, Python, or CGO. From the repository root in PowerShell:
+
+    go mod download
+    go test ./internal/util ./internal/color ./internal/board
+
+  Linux tiers:
+    make test-quick     the same three portable packages, without -race
+    make test           full Go suite on Linux, with the race detector
+    make test-coverage  Go race tests and a coverage report
+    make lint           Go linter pinned by .golangci-version
+    make check          vet + lint + full Go tests
+
+  Quick success is not full Go, HDL, simulator, or hardware validation.
+  Full Linux coverage needs the relevant tools (including Tcl and a CGO
+  toolchain for -race); HDL/Cocotb checks have separate prerequisites.
+  See CONTRIBUTING.md before choosing a wider check.
 
 
 LICENSE
 -------
-  PolyForm Noncommercial License 1.0.0
-  https://github.com/sercanarga/PCILeechGen/blob/main/LICENSE.md
+  Project code: [PolyForm Noncommercial License 1.0.0](LICENSE.md).
 
-  Unlicensed (fork pcileech-fpga modules)
-  https://github.com/sercanarga/pcileech-fpga
+  Third-party dependencies, FPGA source and vendor IP have separate terms
+  and some unresolved rights. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
+  for the component inventory and per-file exceptions. This summary grants
+  no additional rights and does not relicense third-party material.
