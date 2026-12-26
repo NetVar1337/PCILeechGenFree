@@ -35,6 +35,7 @@ type BARSummary struct {
 	Type              string            `json:"type"`
 	Size              uint64            `json:"size"`
 	CapturedBytes     int               `json:"captured_bytes"`
+	AccessMeasured    bool              `json:"access_measured"`
 	Prefetchable      bool              `json:"prefetchable"`
 	Is64Bit           bool              `json:"is_64bit"`
 	EmulationHint     string            `json:"emulation_hint"`
@@ -46,6 +47,7 @@ type BARSummary struct {
 	WritableRegisters int               `json:"writable_registers"`
 	RW1CRegisters     int               `json:"rw1c_registers"`
 	AllOnesRegisters  int               `json:"all_ones_registers"`
+	UnknownRegisters  int               `json:"unknown_registers"`
 	Registers         []RegisterSummary `json:"registers,omitempty"`
 }
 
@@ -79,15 +81,16 @@ func buildBARSummary(ctx *donor.DeviceContext, bar pci.BAR) BARSummary {
 	data := ctx.BARContents[bar.Index]
 	probe := ctx.BARProfiles[bar.Index]
 	summary := BARSummary{
-		Index:         bar.Index,
-		Type:          bar.Type,
-		Size:          bar.Size,
-		CapturedBytes: len(data),
-		Prefetchable:  bar.Prefetchable,
-		Is64Bit:       bar.Is64Bit,
-		Density:       densityFor(data),
-		NonZeroBytes:  countNotEqual(data, 0x00),
-		NonFFBytes:    countNotEqual(data, 0xFF),
+		Index:          bar.Index,
+		Type:           bar.Type,
+		Size:           bar.Size,
+		CapturedBytes:  len(data),
+		AccessMeasured: probe.AccessMeasured(),
+		Prefetchable:   bar.Prefetchable,
+		Is64Bit:        bar.Is64Bit,
+		Density:        densityFor(data),
+		NonZeroBytes:   countNotEqual(data, 0x00),
+		NonFFBytes:     countNotEqual(data, 0xFF),
 	}
 	summary.EmulationHint = emulationHint(bar, data, probe)
 	summary.Registers = registerSummaries(data, probe)
@@ -101,10 +104,11 @@ func emulationHint(bar pci.BAR, data []byte, probe *donor.BARProfile) string {
 	if bar.Type == pci.BARTypeIO {
 		return HintIOSpaceUnsupported
 	}
-	if probe != nil && len(probe.Probes) > 0 {
+	hasProbes := probe != nil && len(probe.Probes) > 0
+	if hasProbes && probe.AccessMeasured() {
 		return HintProbeModel
 	}
-	if len(data) > 0 {
+	if hasProbes || len(data) > 0 {
 		return HintSpecModel
 	}
 	return HintShadowOnly
@@ -124,7 +128,7 @@ func summariesFromProbe(profile *donor.BARProfile) []RegisterSummary {
 			Offset:   probe.Offset,
 			Original: probe.Original,
 			RWMask:   probe.RWMask,
-			Kind:     classifyRegister(probe.Original, probe.RWMask, probe.MaybeRW1C),
+			Kind:     classifyRegister(probe.Original, probe.RWMask, probe.MaybeRW1C, profile.AccessMeasured()),
 		})
 	}
 	sort.Slice(regs, func(i, j int) bool { return regs[i].Offset < regs[j].Offset })
@@ -140,20 +144,22 @@ func summariesFromData(data []byte) []RegisterSummary {
 		regs = append(regs, RegisterSummary{
 			Offset:   offset,
 			Original: value,
-			Kind:     classifyRegister(value, 0, false),
+			Kind:     classifyRegister(value, 0, false, false),
 		})
 	}
 	return regs
 }
 
-func classifyRegister(original, rwMask uint32, maybeRW1C bool) string {
+func classifyRegister(original, rwMask uint32, maybeRW1C, measured bool) string {
 	switch {
 	case maybeRW1C:
 		return RegisterRW1C
-	case original == 0 && rwMask == 0:
-		return RegisterDead
 	case original == 0xFFFFFFFF && rwMask == 0:
 		return RegisterAllOnes
+	case !measured:
+		return RegisterUnknown
+	case original == 0 && rwMask == 0:
+		return RegisterDead
 	case rwMask != 0:
 		return RegisterWritable
 	case rwMask == 0:
@@ -175,6 +181,8 @@ func addRegisterKind(summary *BARSummary, kind string) {
 		summary.RW1CRegisters++
 	case RegisterAllOnes:
 		summary.AllOnesRegisters++
+	case RegisterUnknown:
+		summary.UnknownRegisters++
 	}
 }
 

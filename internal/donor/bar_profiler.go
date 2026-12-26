@@ -1,6 +1,9 @@
 package donor
 
-import "encoding/binary"
+import (
+	"encoding/binary"
+	"fmt"
+)
 
 // BARProbeResult is one 4-byte register's probe output.
 type BARProbeResult struct {
@@ -11,11 +14,60 @@ type BARProbeResult struct {
 	MaybeRW1C bool   `json:"maybe_rw1c"` // true if W1CMask != 0
 }
 
+// Capture methods recorded in BARProfile.Method.
+const (
+	ProfileMethodSnapshot   = "snapshot"    // values read, write behavior unknown
+	ProfileMethodWriteProbe = "write_probe" // masks measured by write/readback
+)
+
 // BARProfile is the full probe output for one BAR.
 type BARProfile struct {
 	BarIndex int              `json:"bar_index"`
 	Size     int              `json:"size"`
+	Method   string           `json:"method,omitempty"` // empty in captures from older versions
 	Probes   []BARProbeResult `json:"probes"`
+}
+
+// HasWriteEvidence reports whether any probe observed write behavior.
+func (p *BARProfile) HasWriteEvidence() bool {
+	if p == nil {
+		return false
+	}
+	for _, probe := range p.Probes {
+		if probe.RWMask != 0 || probe.W1CMask != 0 || probe.MaybeRW1C {
+			return true
+		}
+	}
+	return false
+}
+
+// AccessMeasured reports whether the masks are measurements, so that a zero mask
+// means read-only rather than unknown. Older captures are judged by their masks.
+func (p *BARProfile) AccessMeasured() bool {
+	if p == nil {
+		return false
+	}
+	if p.Method == "" {
+		return p.HasWriteEvidence()
+	}
+	return p.Method == ProfileMethodWriteProbe
+}
+
+func (p *BARProfile) validateMethod() error {
+	if p == nil {
+		return nil
+	}
+	switch p.Method {
+	case "", ProfileMethodWriteProbe:
+		return nil
+	case ProfileMethodSnapshot:
+		if p.HasWriteEvidence() {
+			return fmt.Errorf("snapshot profile contains write masks")
+		}
+		return nil
+	default:
+		return fmt.Errorf("unknown profile method %q", p.Method)
+	}
 }
 
 // BARProfiler reads BAR registers without writing by default.
@@ -33,6 +85,7 @@ func ProfileBARFromBuffer(buf []byte, barIndex int) *BARProfile {
 	profile := &BARProfile{
 		BarIndex: barIndex,
 		Size:     len(buf),
+		Method:   ProfileMethodWriteProbe,
 	}
 	profile.Probes = probeRegisters(buf, len(buf))
 	return profile

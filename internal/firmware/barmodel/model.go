@@ -23,7 +23,18 @@ type BARRegister struct {
 	Name        string // human-readable register name
 	IsRW1C      bool   // true if any W1C bits are present
 	IsFSMDriven bool   // true if driven by a dedicated FSM always block (excluded from generic reset/write)
+	Access      AccessEvidence
 }
+
+// AccessEvidence says where a register's write masks came from.
+type AccessEvidence string
+
+const (
+	AccessSpecified AccessEvidence = ""         // spec table
+	AccessMeasured  AccessEvidence = "measured" // donor write probe
+	AccessInferred  AccessEvidence = "inferred" // behavior rules from a trace
+	AccessUnknown   AccessEvidence = "unknown"  // value captured only; modeled read-only
+)
 
 // BARModel is the complete register map that ends up in the SV template.
 type BARModel struct {
@@ -187,7 +198,7 @@ func BuildBARModelForDevice(barData []byte, classCode uint32, vendorID, deviceID
 				"probes", len(profile.Probes))
 		} else {
 			model := SynthesizeBARModel(profile, classCode)
-			if !hasWriteEvidence(profile) {
+			if !profile.HasWriteEvidence() {
 				// Zero masks from a read-only snapshot mean "unknown", not "read-only".
 				if len(barData) == 0 {
 					barData = snapshotBytes(profile)
@@ -702,6 +713,11 @@ func SynthesizeBARModel(profile *donor.BARProfile, classCode uint32) *BARModel {
 	nameHints := classRegisterNames(classCode)
 	attrs := specRegisterAttrs(classCode)
 
+	access := AccessUnknown
+	if profile.AccessMeasured() {
+		access = AccessMeasured
+	}
+
 	regs := make([]BARRegister, 0, len(profile.Probes))
 	for _, probe := range profile.Probes {
 		attr := attrs[probe.Offset]
@@ -743,6 +759,7 @@ func SynthesizeBARModel(profile *donor.BARProfile, classCode uint32) *BARModel {
 			Name:        name,
 			IsRW1C:      isRW1C,
 			IsFSMDriven: attr.IsFSMDriven,
+			Access:      access,
 		})
 	}
 
@@ -756,17 +773,6 @@ func SynthesizeBARModel(profile *donor.BARProfile, classCode uint32) *BARModel {
 	}
 	validateModel(model)
 	return model
-}
-
-// hasWriteEvidence reports whether any probe observed write behavior. The default
-// profiler never writes, so its masks are all zero.
-func hasWriteEvidence(profile *donor.BARProfile) bool {
-	for _, p := range profile.Probes {
-		if p.RWMask != 0 || p.W1CMask != 0 || p.MaybeRW1C {
-			return true
-		}
-	}
-	return false
 }
 
 // snapshotBytes rebuilds BAR contents from the probed register values.

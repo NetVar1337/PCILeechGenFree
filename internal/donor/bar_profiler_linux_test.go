@@ -26,6 +26,9 @@ func TestBARProfilerDefaultsToReadOnlySnapshot(t *testing.T) {
 	if len(profile.Probes) != 2 || profile.Probes[0].Original != 0x12345678 || profile.Probes[1].Original != 0xaabbccdd {
 		t.Fatalf("unexpected snapshot: %+v", profile.Probes)
 	}
+	if profile.Method != ProfileMethodSnapshot || profile.AccessMeasured() {
+		t.Fatalf("read-only profile method = %q, measured = %v", profile.Method, profile.AccessMeasured())
+	}
 	for _, probe := range profile.Probes {
 		if probe.RWMask != 0 || probe.W1CMask != 0 || probe.MaybeRW1C {
 			t.Fatalf("read-only snapshot reported write semantics: %+v", probe)

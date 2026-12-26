@@ -168,6 +168,9 @@ func (dc *DeviceContext) UnmarshalJSON(data []byte) error {
 			if err != nil {
 				return fmt.Errorf("invalid BAR profile index %q: %w", idxStr, err)
 			}
+			if err := profile.validateMethod(); err != nil {
+				return fmt.Errorf("invalid BAR%d profile: %w", idx, err)
+			}
 			dc.BARProfiles[idx] = profile
 		}
 	}
