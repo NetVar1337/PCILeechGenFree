@@ -284,6 +284,9 @@ func inspectWithContext(data []byte) (Report, *donor.DeviceContext) {
 		} else if length < size {
 			r.add("warning", "partial_bar_contents", field, "Captured contents are a prefix shorter than the declared BAR size.")
 		}
+		if length > 0 && !ctx.BARProfiles[idx].AccessMeasured() {
+			r.add("warning", "unmeasured_bar_access", field, "Register write behavior was not measured; registers without a spec definition are modeled read-only.")
+		}
 	}
 	if !r.Valid {
 		return r, nil

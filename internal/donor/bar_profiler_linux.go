@@ -64,8 +64,10 @@ func (p *BARProfiler) ProfileBAR(resourcePath string, barIndex, maxSize int) (*B
 
 	profile := &BARProfile{BarIndex: barIndex, Size: size}
 	if p != nil && p.active {
+		profile.Method = ProfileMethodWriteProbe
 		profile.Probes = probeRegisters(mapped, size)
 	} else {
+		profile.Method = ProfileMethodSnapshot
 		profile.Probes = snapshotRegisters(mapped, size)
 	}
 	return profile, nil

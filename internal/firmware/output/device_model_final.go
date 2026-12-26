@@ -81,10 +81,19 @@ func generatedRegister(bir int, source barmodel.BARRegister) devicemodel.Registe
 	if ro != 0 {
 		fields = append(fields, devicemodel.RegisterField{Name: "ro", Mask: ro, Access: devicemodel.AccessRO, ResetValue: reset & ro})
 	}
+	confidence := devicemodel.ConfidenceSpecified
+	switch source.Access {
+	case barmodel.AccessMeasured:
+		confidence = devicemodel.ConfidenceMeasured
+	case barmodel.AccessInferred:
+		confidence = devicemodel.ConfidenceInferred
+	case barmodel.AccessUnknown:
+		confidence = devicemodel.ConfidenceUnknown
+	}
 	return devicemodel.Register{
 		Name: source.Name, Space: devicemodel.SpaceBAR, BIR: bir,
 		Offset: uint64(source.Offset), Width: uint8(source.Width),
 		ResetDomain: devicemodel.ResetPowerOn, ResetValue: reset,
-		Fields: fields, Confidence: devicemodel.ConfidenceSpecified,
+		Fields: fields, Confidence: confidence,
 	}
 }

@@ -40,16 +40,19 @@ func ApplyBehaviorRules(model *BARModel, set *behavior.RuleSet) (*BARModel, erro
 			if initial.WritePolicy != nil {
 				model.Registers[index].RWMask = uint32(initial.WritePolicy.RWMask)
 				model.Registers[index].W1CMask = uint32(initial.WritePolicy.W1CMask)
+				model.Registers[index].Access = AccessInferred
 			}
 			continue
 		}
 		registers[initial.Offset] = len(model.Registers)
 		register := BARRegister{
 			Offset: initial.Offset, Width: 4, Reset: uint32(initial.Value), Name: fmt.Sprintf("BEHAVIOR_%08X", initial.Offset),
+			Access: AccessUnknown,
 		}
 		if initial.WritePolicy != nil {
 			register.RWMask = uint32(initial.WritePolicy.RWMask)
 			register.W1CMask = uint32(initial.WritePolicy.W1CMask)
+			register.Access = AccessInferred
 		}
 		model.Registers = append(model.Registers, register)
 	}
@@ -76,6 +79,7 @@ func ApplyBehaviorRules(model *BARModel, set *behavior.RuleSet) (*BARModel, erro
 				if update.Offset == rule.Offset && !explicitPolicies[update.Offset] {
 					model.Registers[index].RWMask = ^uint32(0)
 					model.Registers[index].W1CMask = 0
+					model.Registers[index].Access = AccessInferred
 				}
 				model.Registers[index].Reset = initialValues[update.Offset]
 				model.Registers[index].IsFSMDriven = true
@@ -84,12 +88,14 @@ func ApplyBehaviorRules(model *BARModel, set *behavior.RuleSet) (*BARModel, erro
 			}
 			registers[update.Offset] = len(model.Registers)
 			rwMask := uint32(0)
+			access := AccessUnknown
 			if update.Offset == rule.Offset {
 				rwMask = ^uint32(0)
+				access = AccessInferred
 			}
 			model.Registers = append(model.Registers, BARRegister{
 				Offset: update.Offset, Width: 4, Reset: initialValues[update.Offset], RWMask: rwMask,
-				Name: fmt.Sprintf("BEHAVIOR_%08X", update.Offset), IsFSMDriven: true,
+				Name: fmt.Sprintf("BEHAVIOR_%08X", update.Offset), IsFSMDriven: true, Access: access,
 			})
 			owned[update.Offset] = struct{}{}
 		}

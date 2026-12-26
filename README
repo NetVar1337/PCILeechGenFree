@@ -122,6 +122,13 @@ OFFLINE CAPTURE INSPECTION
   Duplicate fields in inspected objects and case aliases of structural fields
   are rejected so the checks and capture loader cannot interpret different values.
 
+  BAR profiles record a capture method: "snapshot" (values only) or
+  "write_probe" (write masks measured). Live collection takes snapshots, so
+  inspection warns that write behavior was not measured. In the generated
+  device_model.json, each register's confidence is "specified", "measured",
+  "inferred" (trace rules) or "unknown" (value only, modeled read-only).
+  Captures without a method still load and are judged by their write masks.
+
   A shorter captured BAR prefix is a warning, not an error. Unknown device
   classes use the generic fallback with a warning. Partial model support does
   not invalidate a structurally sound capture.

@@ -189,7 +189,11 @@ func buildRegisters(ctx *donor.DeviceContext) []Register {
 		probes := append([]donor.BARProbeResult(nil), profile.Probes...)
 		sort.Slice(probes, func(i, j int) bool { return probes[i].Offset < probes[j].Offset })
 		for _, probe := range probes {
-			regs = append(regs, registerFromProbe(index, probe, ctx.BARContents[index]))
+			register := registerFromProbe(index, probe, ctx.BARContents[index])
+			if !profile.AccessMeasured() {
+				register.Confidence = ConfidenceUnknown
+			}
+			regs = append(regs, register)
 		}
 	}
 	return regs
@@ -295,10 +299,24 @@ func buildUnsupported(caps []pci.ExtCapability) []UnsupportedFeature {
 func buildConfidence(ctx *donor.DeviceContext) Confidence {
 	level := ConfidenceInferred
 	evidence := []string{"configuration space captured from donor"}
-	if len(ctx.BARProfiles) > 0 {
-		level = ConfidenceMeasured
+	measured, snapshots := 0, 0
+	for _, profile := range ctx.BARProfiles {
+		if profile.AccessMeasured() {
+			measured++
+		} else if profile != nil {
+			snapshots++
+		}
+	}
+	if measured > 0 {
 		evidence = append(evidence, "BAR access behavior measured by probe")
-	} else if len(ctx.BARContents) > 0 {
+		if snapshots == 0 {
+			level = ConfidenceMeasured
+		}
+	}
+	if snapshots > 0 {
+		evidence = append(evidence, "BAR registers captured by read-only snapshot; write behavior unknown")
+	}
+	if measured+snapshots == 0 && len(ctx.BARContents) > 0 {
 		evidence = append(evidence, "BAR reset images captured without access probing")
 	}
 	return Confidence{Overall: level, Evidence: evidence}

@@ -66,3 +66,21 @@ func TestBuildProfile_classifiesBarsAndRegisters(t *testing.T) {
 		t.Fatalf("BAR2 hint = %q, want %q", profile.BARs[1].EmulationHint, HintIOSpaceUnsupported)
 	}
 }
+
+func TestBuildProfile_snapshotAccessIsUnknown(t *testing.T) {
+	ctx := &donor.DeviceContext{
+		BARs: []pci.BAR{{Index: 0, Size: 12, Type: pci.BARTypeMem32}},
+		BARProfiles: map[int]*donor.BARProfile{0: {
+			Size: 12, Method: donor.ProfileMethodSnapshot,
+			Probes: []donor.BARProbeResult{{Offset: 0}, {Offset: 4, Original: 0x1234}, {Offset: 8, Original: 0xFFFFFFFF}},
+		}},
+	}
+	bar := Build(ctx).BARs[0]
+	if bar.AccessMeasured || bar.UnknownRegisters != 2 || bar.AllOnesRegisters != 1 ||
+		bar.DeadRegisters != 0 || bar.StaticRegisters != 0 {
+		t.Fatalf("snapshot summary claims measured access: %+v", bar)
+	}
+	if bar.EmulationHint == HintProbeModel {
+		t.Fatalf("snapshot must not be reported as %q", HintProbeModel)
+	}
+}
