@@ -24,8 +24,12 @@ SPECIAL THANKS
 PREREQUISITES
 -------------
   - Go >=1.26.2 (the minimum in go.mod)
-  - Linux with IOMMU/VFIO enabled
+  - Linux with IOMMU/VFIO enabled (for hardware collection)
   - Vivado 2023.2 (for synthesis)
+
+  The offline capabilities, boards and version commands do not require Linux,
+  VFIO, administrator privileges or Vivado. Go is needed only when building
+  or running from source, not to execute an already built binary.
 
   VFIO needs IOMMU enabled in BIOS and in the kernel parameters
   (intel_iommu=on or amd_iommu=on).
@@ -67,6 +71,7 @@ COMMANDS
   verify-manifest  check SHA256 integrity of build output
   mmio-trace       capture live or import saved BAR MMIO access traces
   boards           list supported FPGA boards
+  capabilities     report model support, limitations and evidence (offline)
   version          print version
 
   Common build flags:
@@ -80,6 +85,26 @@ COMMANDS
   Output directories are ownership-protected. Use a new --output path for the
   first build. Run "pcileechgen <command> --help" for command-specific options.
 
+
+OFFLINE CAPABILITY REPORT
+-------------------------
+  pcileechgen capabilities
+  pcileechgen capabilities --json
+
+  Both formats show recognized model classes, partial implementation status,
+  verification status, limitations, and the scope of supporting evidence.
+  JSON includes a schema version for consumers.
+
+  The report uses compiled-in metadata and historical software-test evidence.
+  It does not run tests, inspect a donor, bind drivers, access live hardware,
+  generate firmware, or require Vivado. It works outside the source directory.
+
+  A partial model can have software-tested or simulation-tested behavior
+  without fully emulating a device. Software-tested refers to native software
+  model checks; simulation-tested refers to the cited RTL simulation cases.
+  Historical software results do not establish current-checkout
+  success, real-driver compatibility, or physical hardware verification.
+  Evidence source revisions and bounded test scopes are reported explicitly.
 
 FEATURES
 --------

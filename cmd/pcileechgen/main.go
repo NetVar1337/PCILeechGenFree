@@ -15,10 +15,14 @@ var rootCmd = &cobra.Command{
 It reads the donor device's configuration via VFIO/sysfs, generates firmware artifacts
 (.coe, .sv, .tcl), and optionally builds the bitstream using Xilinx Vivado.
 
-This tool requires:
-  - Linux with IOMMU/VFIO support (for device reading)
+Hardware collection requires:
+  - Linux with IOMMU/VFIO support
   - A real donor PCI/PCIe card
-  - Xilinx Vivado (optional, for bitstream synthesis)`,
+  - Xilinx Vivado only when performing bitstream synthesis
+
+Offline commands such as capabilities, boards, and version require no hardware,
+administrator privileges, or Vivado. The capabilities report describes bounded
+model support and evidence; it does not verify hardware compatibility.`,
 }
 
 func main() {
