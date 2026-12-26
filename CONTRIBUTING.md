@@ -34,7 +34,7 @@ The quick tier covers only utilities, color handling, and board metadata. It doe
 For the broader portable package regressions also run by Windows CI:
 
 ```sh
-go test -count=1 ./internal/donor ./internal/donor/vfio ./internal/firmware/output ./internal/vivado ./cmd/pcileechgen ./internal/capabilities
+go test -count=1 ./internal/donor ./internal/donor/vfio ./internal/firmware/output ./internal/vivado ./cmd/pcileechgen ./internal/capabilities ./internal/captureinspect
 ```
 
 This command works in PowerShell or a Linux shell. Linux sysfs fixtures and live-profiling tests are selected only on Linux, where the existing Ubuntu CI job still runs them. Portable serialization, validation, and process-reporting tests remain available on Windows. The Vivado startup test uses a local copy of the Go test executable, not a Vivado installation or POSIX shell. Passing these package tests does not imply Windows VFIO or hardware support.
@@ -66,6 +66,47 @@ When changing report metadata, retain truthful limitations and cite the actual
 bounded evidence. Add hardware-verification claims only with explicit physical
 test provenance. Keep both text and JSON outputs usable and keep the command
 independent of donor devices, permissions, working directory, and runtime tools.
+
+## Inspect a saved capture without hardware
+
+Given an existing saved capture named `device_context.json`, run from the repository
+root:
+
+```sh
+go run ./cmd/pcileechgen inspect-capture --input device_context.json
+go run ./cmd/pcileechgen inspect-capture --input device_context.json --json
+```
+
+Only the supplied file is read. The inspector reuses the capture loader, checks
+required identity/configuration fields and data lengths, then reports the matched
+model's catalog limitations and historical evidence. Configuration data must
+contain exactly 256 or 4096 bytes represented by eight-digit hexadecimal words.
+Unknown optional fields are tolerated for forward compatibility. Duplicate fields
+in inspected objects and case aliases of structural fields are rejected to prevent
+ambiguous interpretation by the capture loader.
+
+A partial BAR prefix, partial model support, or generic class fallback is a warning,
+not proof of invalid input. Exit code `0` means structurally valid input (warnings
+may remain); `1` means invalid capture contents; `2` means a usage, file-read, or
+report-output error. Invalid contents still produce a report, including
+`valid: false` in JSON. Usage/read errors write to stderr without JSON on stdout.
+
+This command does not collect or change device state, generate firmware, contact
+the network, or certify emulation readiness, driver support, or hardware
+compatibility. A built executable needs neither the source tree nor external tools.
+The existing `validate --json` flag still names a saved input file; inspection's
+`--json` flag selects report output.
+
+Run the focused portable regression tests after changing inspection:
+
+```sh
+go test -count=1 ./internal/captureinspect ./internal/capabilities ./cmd/pcileechgen
+```
+
+Include malformed/truncated JSON, missing/null required fields, inconsistent
+configuration lengths, invalid/partial BAR contents, and unknown class fallback.
+Keep diagnostics deterministic and confirm that warnings alone do not cause a
+nonzero exit status. Test the compiled command's exit codes as well as report data.
 
 ## Test the packages you change
 
