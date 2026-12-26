@@ -108,6 +108,47 @@ configuration lengths, invalid/partial BAR contents, and unknown class fallback.
 Keep diagnostics deterministic and confirm that warnings alone do not cause a
 nonzero exit status. Test the compiled command's exit codes as well as report data.
 
+## Compare selected capture metadata offline
+
+Given two existing saved captures named `before.json` and `after.json`, run from the
+repository root:
+
+```sh
+go run ./cmd/pcileechgen compare-captures --before before.json --after after.json
+go run ./cmd/pcileechgen compare-captures --before before.json --after after.json --json
+```
+
+For automation that relies on exact exit codes, invoke a built executable directly;
+`go run` has its own exit status. Comparison exits `0` for unchanged selected
+metadata, `1` for different selected metadata, and `2` for invalid contents or
+usage/read/output failures. Invalid contents still produce both inspection reports
+and an empty differences array. Usage/read failures do not produce a report.
+Different/invalid results also write a short status summary to stderr.
+
+Comparison reuses inspection for both sides and does not reparse validated contexts.
+It covers vendor/device/subsystem IDs, revision, class code, configuration size,
+BAR count, per-index declared/captured byte lengths, and model ID. BAR array order
+is ignored; absent contents and present empty contents are distinct.
+JSON differences use hexadecimal ID strings, exact decimal size/count strings, and
+`null` for absent values. This preserves large unsigned sizes without rounding.
+
+Unchanged means only the listed fields match, not byte equality, complete
+emulation, or hardware/driver compatibility. Payload/register contents,
+host/BDF/serial/collection metadata, behavior rules/profiles, and BAR addresses/types
+do not participate in comparison, although both files must pass normal inspection.
+Do not add raw data dumps or implicit hardware, generation, or network access.
+
+The focused portable command remains:
+
+```sh
+go test -count=1 ./internal/captureinspect ./internal/capabilities ./cmd/pcileechgen
+```
+
+Existing Windows and Linux CI package jobs run these comparison tests, including
+actual-main exit regressions. Cover invalid input on either/both sides, independent
+identity/length changes, BAR ordering and presence, partial/generic warnings,
+ignored payload changes, deterministic output, and exact large integer values.
+
 ## Test the packages you change
 
 Choose package paths from the files you changed and include their affected callers. For example, a board metadata change can be checked in either PowerShell or a Linux shell with:

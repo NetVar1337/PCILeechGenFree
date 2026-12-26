@@ -10,15 +10,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-type captureInspectionError struct {
-	cause error
-	code  int
-}
-
-func (e *captureInspectionError) Error() string    { return e.cause.Error() }
-func (e *captureInspectionError) Unwrap() error    { return e.cause }
-func (e *captureInspectionError) cliExitCode() int { return e.code }
-
 func newInspectCaptureCommand() *cobra.Command {
 	var input string
 	var jsonOutput bool
@@ -40,17 +31,17 @@ Exit codes:
 		SilenceErrors: true,
 		Args: func(cmd *cobra.Command, args []string) error {
 			if err := cobra.NoArgs(cmd, args); err != nil {
-				return &captureInspectionError{cause: err, code: 2}
+				return &captureCommandError{cause: err, code: 2}
 			}
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if input == "" {
-				return &captureInspectionError{cause: fmt.Errorf("--input is required"), code: 2}
+				return &captureCommandError{cause: fmt.Errorf("--input is required"), code: 2}
 			}
 			data, err := os.ReadFile(input)
 			if err != nil {
-				return &captureInspectionError{cause: fmt.Errorf("read capture: %w", err), code: 2}
+				return &captureCommandError{cause: fmt.Errorf("read capture: %w", err), code: 2}
 			}
 			report := captureinspect.Inspect(data)
 			if jsonOutput {
@@ -61,16 +52,16 @@ Exit codes:
 				err = renderCaptureInspectionText(cmd.OutOrStdout(), report)
 			}
 			if err != nil {
-				return &captureInspectionError{cause: fmt.Errorf("render capture inspection: %w", err), code: 2}
+				return &captureCommandError{cause: fmt.Errorf("render capture inspection: %w", err), code: 2}
 			}
 			if !report.Valid {
-				return &captureInspectionError{cause: fmt.Errorf("saved capture is structurally invalid"), code: 1}
+				return &captureCommandError{cause: fmt.Errorf("saved capture is structurally invalid"), code: 1}
 			}
 			return nil
 		},
 	}
 	cmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
-		return &captureInspectionError{cause: err, code: 2}
+		return &captureCommandError{cause: err, code: 2}
 	})
 	cmd.Flags().StringVar(&input, "input", "", "saved donor capture JSON file (required)")
 	cmd.Flags().BoolVar(&jsonOutput, "json", false, "emit machine-readable report")

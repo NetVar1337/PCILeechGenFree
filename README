@@ -27,9 +27,9 @@ PREREQUISITES
   - Linux with IOMMU/VFIO enabled (for hardware collection)
   - Vivado 2023.2 (for synthesis)
 
-  The offline inspect-capture, capabilities, boards and version commands need
-  neither Linux, VFIO, administrator privileges nor Vivado. Go is needed only
-  when building or running from source, not to execute an already built binary.
+  Offline reporting commands require no Linux, VFIO, administrator privileges
+  or Vivado. Go is needed only when building or running from source, not to
+  execute an already built binary.
 
   VFIO needs IOMMU enabled in BIOS and in the kernel parameters
   (intel_iommu=on or amd_iommu=on).
@@ -73,6 +73,7 @@ COMMANDS
   boards           list supported FPGA boards
   capabilities     report model support, limitations and evidence (offline)
   inspect-capture  inspect saved capture structure and model limitations (offline)
+  compare-captures compare selected saved-capture metadata (offline)
   version          print version
 
   Common build flags:
@@ -135,6 +136,38 @@ OFFLINE CAPTURE INSPECTION
   firmware, or access the network. A built executable works outside the source
   tree without Go, Vivado, administrator privileges or external runtime tools.
   The existing validate command and its --json input-path flag are unchanged.
+
+OFFLINE CAPTURE COMPARISON
+--------------------------
+  With two existing saved captures named before.json and after.json:
+
+  pcileechgen compare-captures --before before.json --after after.json
+  pcileechgen compare-captures --before before.json --after after.json --json
+
+  Both captures are validated before comparison. The report includes each
+  inspection and selected differences: vendor/device/subsystem IDs, revision,
+  class code, configuration size, BAR count, declared BAR sizes, captured BAR
+  byte lengths, and recognized model ID. BARs are matched by index, not array
+  position. Missing contents differ from an explicit zero-length capture.
+
+  JSON difference values are strings: IDs use hexadecimal, sizes/counts use
+  exact decimal values, and null means absent. Differences have a stable order.
+
+  Exit codes: 0 = selected metadata unchanged, 1 = selected metadata different,
+  2 = invalid capture, usage, read or output error. Invalid contents still
+  produce a comparison containing both inspections, with no differences.
+  Usage/read failures produce stderr without a report. Different/invalid
+  results emit the report and a short status summary on stderr.
+  Use a built executable for exact exit codes; go run has its own exit status.
+
+  Unchanged does not mean byte-identical or hardware-compatible. Payload bytes,
+  configuration register values, host/BDF/serial/collection metadata, rules,
+  profiles, and BAR addresses/types do not participate in comparison; normal
+  input validation still applies. Warnings alone do not constitute differences.
+
+  The command reads only the two named files. It does not dump raw payloads,
+  modify inputs, write output files, access hardware, or generate firmware.
+  It works outside the source tree without external runtime tools.
 
 FEATURES
 --------
