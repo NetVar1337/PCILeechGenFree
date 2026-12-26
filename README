@@ -129,6 +129,13 @@ OFFLINE CAPTURE INSPECTION
   "inferred" (trace rules) or "unknown" (value only, modeled read-only).
   Captures without a method still load and are judged by their write masks.
 
+  "build --bdf <addr> --snapshots <n>" (2 to 32) reads each BAR n times, 100 ms
+  apart, and records in "changed_mask" which bits differed. Such registers may
+  be timers, counters or status bits, or may react to being read. They are
+  reported but not animated: without a device model they keep the first value.
+  The default is one snapshot, because extra reads can disturb some devices.
+  An unchanged register is not proven static, only stable during the capture.
+
   A shorter captured BAR prefix is a warning, not an error. Unknown device
   classes use the generic fallback with a warning. Partial model support does
   not invalidate a structurally sound capture.

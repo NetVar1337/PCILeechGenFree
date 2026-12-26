@@ -25,6 +25,9 @@ const (
 // Collector gathers donor PCI data from sysfs.
 type Collector struct {
 	sysfs *SysfsReader
+
+	// Snapshots is the number of read-only passes per BAR; below 2 means one.
+	Snapshots int
 }
 
 func NewCollector() *Collector {
@@ -577,7 +580,7 @@ func (c *Collector) readBARs(bdf pci.BDF, eligible []pci.BAR, contents map[int][
 }
 
 func (c *Collector) collectBARProfiles(bdf pci.BDF, bars []pci.BAR, barContents map[int][]byte) map[int]*BARProfile {
-	profiler := NewBARProfiler()
+	profiler := NewSnapshotBARProfiler(c.Snapshots)
 	profiles := make(map[int]*BARProfile)
 
 	for _, bar := range eligibleBARs(bars) {
@@ -600,7 +603,8 @@ func (c *Collector) collectBARProfiles(bdf pci.BDF, bars []pci.BAR, barContents 
 				activeRegs++
 			}
 		}
-		slog.Info("BAR profiled", "bar", bar.Index, "active_registers", activeRegs)
+		slog.Info("BAR profiled", "bar", bar.Index, "active_registers", activeRegs,
+			"changed_registers", profile.ChangedRegisters())
 	}
 
 	return profiles

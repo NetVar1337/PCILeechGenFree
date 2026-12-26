@@ -48,14 +48,17 @@ type BARSummary struct {
 	RW1CRegisters     int               `json:"rw1c_registers"`
 	AllOnesRegisters  int               `json:"all_ones_registers"`
 	UnknownRegisters  int               `json:"unknown_registers"`
+	Snapshots         int               `json:"snapshots,omitempty"`
+	ChangedRegisters  int               `json:"changed_registers,omitempty"`
 	Registers         []RegisterSummary `json:"registers,omitempty"`
 }
 
 type RegisterSummary struct {
-	Offset   uint32 `json:"offset"`
-	Original uint32 `json:"original"`
-	RWMask   uint32 `json:"rw_mask"`
-	Kind     string `json:"kind"`
+	Offset      uint32 `json:"offset"`
+	Original    uint32 `json:"original"`
+	RWMask      uint32 `json:"rw_mask"`
+	Kind        string `json:"kind"`
+	ChangedMask uint32 `json:"changed_mask,omitempty"`
 }
 
 func Build(ctx *donor.DeviceContext) *Profile {
@@ -92,6 +95,10 @@ func buildBARSummary(ctx *donor.DeviceContext, bar pci.BAR) BARSummary {
 		NonZeroBytes:   countNotEqual(data, 0x00),
 		NonFFBytes:     countNotEqual(data, 0xFF),
 	}
+	if probe != nil {
+		summary.Snapshots = probe.Snapshots
+		summary.ChangedRegisters = probe.ChangedRegisters()
+	}
 	summary.EmulationHint = emulationHint(bar, data, probe)
 	summary.Registers = registerSummaries(data, probe)
 	for _, reg := range summary.Registers {
@@ -125,10 +132,11 @@ func summariesFromProbe(profile *donor.BARProfile) []RegisterSummary {
 	regs := make([]RegisterSummary, 0, len(profile.Probes))
 	for _, probe := range profile.Probes {
 		regs = append(regs, RegisterSummary{
-			Offset:   probe.Offset,
-			Original: probe.Original,
-			RWMask:   probe.RWMask,
-			Kind:     classifyRegister(probe.Original, probe.RWMask, probe.MaybeRW1C, profile.AccessMeasured()),
+			Offset:      probe.Offset,
+			Original:    probe.Original,
+			RWMask:      probe.RWMask,
+			Kind:        classifyRegister(probe.Original, probe.RWMask, probe.MaybeRW1C, profile.AccessMeasured()),
+			ChangedMask: probe.ChangedMask,
 		})
 	}
 	sort.Slice(regs, func(i, j int) bool { return regs[i].Offset < regs[j].Offset })

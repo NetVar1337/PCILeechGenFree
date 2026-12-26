@@ -3,6 +3,7 @@ package donor
 import (
 	"encoding/binary"
 	"fmt"
+	"time"
 )
 
 // BARProbeResult is one 4-byte register's probe output.
@@ -12,6 +13,9 @@ type BARProbeResult struct {
 	RWMask    uint32 `json:"rw_mask"`    // 1 = writable bit
 	W1CMask   uint32 `json:"w1c_mask"`   // bits that self-cleared on write-of-1
 	MaybeRW1C bool   `json:"maybe_rw1c"` // true if W1CMask != 0
+
+	// Bits that differed between snapshots: self-changing or affected by reads.
+	ChangedMask uint32 `json:"changed_mask,omitempty"`
 }
 
 // Capture methods recorded in BARProfile.Method.
@@ -20,12 +24,18 @@ const (
 	ProfileMethodWriteProbe = "write_probe" // masks measured by write/readback
 )
 
+// MaxSnapshots bounds repeated reads of a donor BAR.
+const MaxSnapshots = 32
+
+const snapshotInterval = 100 * time.Millisecond
+
 // BARProfile is the full probe output for one BAR.
 type BARProfile struct {
-	BarIndex int              `json:"bar_index"`
-	Size     int              `json:"size"`
-	Method   string           `json:"method,omitempty"` // empty in captures from older versions
-	Probes   []BARProbeResult `json:"probes"`
+	BarIndex  int              `json:"bar_index"`
+	Size      int              `json:"size"`
+	Method    string           `json:"method,omitempty"`    // empty in captures from older versions
+	Snapshots int              `json:"snapshots,omitempty"` // completed reads when repeated snapshots were requested
+	Probes    []BARProbeResult `json:"probes"`
 }
 
 // HasWriteEvidence reports whether any probe observed write behavior.
@@ -53,6 +63,20 @@ func (p *BARProfile) AccessMeasured() bool {
 	return p.Method == ProfileMethodWriteProbe
 }
 
+// ChangedRegisters counts registers that differed between snapshots.
+func (p *BARProfile) ChangedRegisters() int {
+	if p == nil {
+		return 0
+	}
+	count := 0
+	for _, probe := range p.Probes {
+		if probe.ChangedMask != 0 {
+			count++
+		}
+	}
+	return count
+}
+
 func (p *BARProfile) validateMethod() error {
 	if p == nil {
 		return nil
@@ -72,13 +96,56 @@ func (p *BARProfile) validateMethod() error {
 
 // BARProfiler reads BAR registers without writing by default.
 type BARProfiler struct {
-	active bool
+	active    bool
+	snapshots int // read-only passes; values below 2 mean a single pass
 }
 
 func NewBARProfiler() *BARProfiler { return &BARProfiler{} }
 
 // NewActiveBARProfiler enables write/readback probing.
 func NewActiveBARProfiler() *BARProfiler { return &BARProfiler{active: true} }
+
+// NewSnapshotBARProfiler reads each BAR several times to find changing registers.
+func NewSnapshotBARProfiler(snapshots int) *BARProfiler {
+	return &BARProfiler{snapshots: snapshots}
+}
+
+func snapshotRegisters(mem []byte, size int) []BARProbeResult {
+	numRegs := size / 4
+	probes := make([]BARProbeResult, 0, numRegs)
+	for off := 0; off < numRegs*4; off += 4 {
+		probes = append(probes, BARProbeResult{
+			Offset:   uint32(off),
+			Original: binary.LittleEndian.Uint32(mem[off : off+4]),
+		})
+	}
+	return probes
+}
+
+// repeatSnapshots compares later reads with the first one and records the bits
+// that changed. It returns the number of usable snapshots, including the first,
+// and stops if the device disappears (every register reads 0xFFFFFFFF).
+func repeatSnapshots(probes []BARProbeResult, total int, read func() []BARProbeResult) int {
+	for done := 1; done < total; done++ {
+		next := read()
+		if len(next) != len(probes) || readsAllOnes(next) && !readsAllOnes(probes) {
+			return done
+		}
+		for i := range probes {
+			probes[i].ChangedMask |= probes[i].Original ^ next[i].Original
+		}
+	}
+	return max(total, 1)
+}
+
+func readsAllOnes(probes []BARProbeResult) bool {
+	for _, probe := range probes {
+		if probe.Original != 0xFFFFFFFF {
+			return false
+		}
+	}
+	return true
+}
 
 // ProfileBARFromBuffer runs probing against an in-memory buffer (for tests).
 func ProfileBARFromBuffer(buf []byte, barIndex int) *BARProfile {

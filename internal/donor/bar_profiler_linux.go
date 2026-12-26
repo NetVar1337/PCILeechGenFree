@@ -3,23 +3,12 @@
 package donor
 
 import (
-	"encoding/binary"
 	"fmt"
+	"log/slog"
 	"os"
 	"syscall"
+	"time"
 )
-
-func snapshotRegisters(mem []byte, size int) []BARProbeResult {
-	numRegs := size / 4
-	probes := make([]BARProbeResult, 0, numRegs)
-	for off := 0; off < numRegs*4; off += 4 {
-		probes = append(probes, BARProbeResult{
-			Offset:   uint32(off),
-			Original: binary.LittleEndian.Uint32(mem[off : off+4]),
-		})
-	}
-	return probes
-}
 
 // ProfileBAR profiles each complete DWORD in a BAR.
 func (p *BARProfiler) ProfileBAR(resourcePath string, barIndex, maxSize int) (*BARProfile, error) {
@@ -69,6 +58,16 @@ func (p *BARProfiler) ProfileBAR(resourcePath string, barIndex, maxSize int) (*B
 	} else {
 		profile.Method = ProfileMethodSnapshot
 		profile.Probes = snapshotRegisters(mapped, size)
+		if p != nil && p.snapshots > 1 {
+			profile.Snapshots = repeatSnapshots(profile.Probes, p.snapshots, func() []BARProbeResult {
+				time.Sleep(snapshotInterval)
+				return snapshotRegisters(mapped, size)
+			})
+			if profile.Snapshots < p.snapshots {
+				slog.Warn("device stopped responding during repeated snapshots; keeping earlier reads",
+					"bar", barIndex, "completed", profile.Snapshots, "requested", p.snapshots)
+			}
+		}
 	}
 	return profile, nil
 }
