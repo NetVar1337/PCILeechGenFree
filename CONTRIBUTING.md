@@ -34,10 +34,38 @@ The quick tier covers only utilities, color handling, and board metadata. It doe
 For the broader portable package regressions also run by Windows CI:
 
 ```sh
-go test -count=1 ./internal/donor ./internal/donor/vfio ./internal/firmware/output ./internal/vivado
+go test -count=1 ./internal/donor ./internal/donor/vfio ./internal/firmware/output ./internal/vivado ./cmd/pcileechgen ./internal/capabilities
 ```
 
 This command works in PowerShell or a Linux shell. Linux sysfs fixtures and live-profiling tests are selected only on Linux, where the existing Ubuntu CI job still runs them. Portable serialization, validation, and process-reporting tests remain available on Windows. The Vivado startup test uses a local copy of the Go test executable, not a Vivado installation or POSIX shell. Passing these package tests does not imply Windows VFIO or hardware support.
+
+## Inspect declared model capabilities offline
+
+From the repository root, with Go dependencies available:
+
+```sh
+go run ./cmd/pcileechgen capabilities
+go run ./cmd/pcileechgen capabilities --json
+```
+
+These commands report compiled-in model support and limitations without collecting
+device data or generating firmware. A built executable also works from another
+directory without the source tree or external tools. As with other Go commands,
+the initial `go run` may download dependencies or a toolchain; that is separate
+from the report itself, which performs no network access.
+
+Treat `implementation_status` and `verification_status` separately. A partial
+model may have historical software evidence without complete protocol behavior.
+`software-tested` denotes native software-model checks; `simulation-tested`
+denotes the cited RTL simulation cases, not physical hardware.
+The report does not execute checks or certify the current checkout, a driver, or
+physical hardware. Use each evidence reference's scope and source revision when
+interpreting it; do not upgrade a model's status merely because a test file exists.
+
+When changing report metadata, retain truthful limitations and cite the actual
+bounded evidence. Add hardware-verification claims only with explicit physical
+test provenance. Keep both text and JSON outputs usable and keep the command
+independent of donor devices, permissions, working directory, and runtime tools.
 
 ## Test the packages you change
 

@@ -40,7 +40,7 @@ jobs:
         run: go test ./internal/util ./internal/color ./internal/board
 
       - name: Run portable package regressions
-        run: go test -count=1 ./internal/donor ./internal/donor/vfio ./internal/firmware/output ./internal/vivado
+        run: go test -count=1 ./internal/donor ./internal/donor/vfio ./internal/firmware/output ./internal/vivado ./cmd/pcileechgen ./internal/capabilities
 
   windows-device-cleanup:
     name: Windows device-cleanup safety
