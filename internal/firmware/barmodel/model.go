@@ -2,6 +2,7 @@
 package barmodel
 
 import (
+	"encoding/binary"
 	"fmt"
 	"log/slog"
 	"sort"
@@ -186,6 +187,13 @@ func BuildBARModelForDevice(barData []byte, classCode uint32, vendorID, deviceID
 				"probes", len(profile.Probes))
 		} else {
 			model := SynthesizeBARModel(profile, classCode)
+			if !hasWriteEvidence(profile) {
+				// Zero masks from a read-only snapshot mean "unknown", not "read-only".
+				if len(barData) == 0 {
+					barData = snapshotBytes(profile)
+				}
+				model = overlaySpecRegisters(model, specBARModelForDevice(classCode, vendorID, deviceID, barData))
+			}
 			if model != nil {
 				return model
 			}
@@ -746,6 +754,53 @@ func SynthesizeBARModel(profile *donor.BARProfile, classCode uint32) *BARModel {
 		Size:      profile.Size,
 		Registers: regs,
 	}
+	validateModel(model)
+	return model
+}
+
+// hasWriteEvidence reports whether any probe observed write behavior. The default
+// profiler never writes, so its masks are all zero.
+func hasWriteEvidence(profile *donor.BARProfile) bool {
+	for _, p := range profile.Probes {
+		if p.RWMask != 0 || p.W1CMask != 0 || p.MaybeRW1C {
+			return true
+		}
+	}
+	return false
+}
+
+// snapshotBytes rebuilds BAR contents from the probed register values.
+func snapshotBytes(profile *donor.BARProfile) []byte {
+	data := make([]byte, max(profile.Size, 0))
+	for _, p := range profile.Probes {
+		if off := int(p.Offset); off+4 <= len(data) {
+			binary.LittleEndian.PutUint32(data[off:], p.Original)
+		}
+	}
+	return data
+}
+
+// overlaySpecRegisters keeps captured registers but lets the spec define every
+// offset it knows. Either model may be nil.
+func overlaySpecRegisters(captured, spec *BARModel) *BARModel {
+	if captured == nil || spec == nil {
+		if captured == nil {
+			return spec
+		}
+		return captured
+	}
+	known := make(map[uint32]bool, len(spec.Registers))
+	for _, r := range spec.Registers {
+		known[r.Offset] = true
+	}
+	regs := append([]BARRegister(nil), spec.Registers...)
+	for _, r := range captured.Registers {
+		if !known[r.Offset] {
+			regs = append(regs, r)
+		}
+	}
+	sort.Slice(regs, func(i, j int) bool { return regs[i].Offset < regs[j].Offset })
+	model := &BARModel{Size: captured.Size, Registers: regs}
 	validateModel(model)
 	return model
 }
