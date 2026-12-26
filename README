@@ -27,9 +27,9 @@ PREREQUISITES
   - Linux with IOMMU/VFIO enabled (for hardware collection)
   - Vivado 2023.2 (for synthesis)
 
-  The offline capabilities, boards and version commands do not require Linux,
-  VFIO, administrator privileges or Vivado. Go is needed only when building
-  or running from source, not to execute an already built binary.
+  The offline inspect-capture, capabilities, boards and version commands need
+  neither Linux, VFIO, administrator privileges nor Vivado. Go is needed only
+  when building or running from source, not to execute an already built binary.
 
   VFIO needs IOMMU enabled in BIOS and in the kernel parameters
   (intel_iommu=on or amd_iommu=on).
@@ -72,6 +72,7 @@ COMMANDS
   mmio-trace       capture live or import saved BAR MMIO access traces
   boards           list supported FPGA boards
   capabilities     report model support, limitations and evidence (offline)
+  inspect-capture  inspect saved capture structure and model limitations (offline)
   version          print version
 
   Common build flags:
@@ -105,6 +106,35 @@ OFFLINE CAPABILITY REPORT
   Historical software results do not establish current-checkout
   success, real-driver compatibility, or physical hardware verification.
   Evidence source revisions and bounded test scopes are reported explicitly.
+
+OFFLINE CAPTURE INSPECTION
+-------------------------
+  With an existing saved capture named device_context.json:
+
+  pcileechgen inspect-capture --input device_context.json
+  pcileechgen inspect-capture --input device_context.json --json
+
+  The command reads only the supplied file and reports malformed JSON, missing
+  required identity/configuration fields, invalid configuration words, and
+  inconsistent data lengths. It reuses the capture loader and capability catalog.
+  Configuration space must contain exactly 256 or 4096 bytes of hex words.
+  Duplicate fields in inspected objects and case aliases of structural fields
+  are rejected so the checks and capture loader cannot interpret different values.
+
+  A shorter captured BAR prefix is a warning, not an error. Unknown device
+  classes use the generic fallback with a warning. Partial model support does
+  not invalidate a structurally sound capture.
+
+  Exit codes: 0 = structurally valid (warnings possible), 1 = invalid capture
+  data, 2 = usage, file-read or report-output error. Invalid capture contents
+  still produce the requested text/JSON report. Usage/read errors go to stderr
+  without a report on stdout. JSON reports include schema_version.
+
+  Structural validity is not hardware compatibility or emulation readiness.
+  Inspection does not collect devices, bind drivers, change the capture, generate
+  firmware, or access the network. A built executable works outside the source
+  tree without Go, Vivado, administrator privileges or external runtime tools.
+  The existing validate command and its --json input-path flag are unchanged.
 
 FEATURES
 --------

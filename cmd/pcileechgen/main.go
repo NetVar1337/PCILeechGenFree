@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 
@@ -20,14 +21,20 @@ Hardware collection requires:
   - A real donor PCI/PCIe card
   - Xilinx Vivado only when performing bitstream synthesis
 
-Offline commands such as capabilities, boards, and version require no hardware,
-administrator privileges, or Vivado. The capabilities report describes bounded
-model support and evidence; it does not verify hardware compatibility.`,
+Offline commands such as inspect-capture, capabilities, boards, and version require
+no hardware, administrator privileges, or Vivado. Inspection checks saved capture
+structure; capability reports describe bounded model support and evidence.
+Neither report verifies hardware compatibility.`,
 }
 
 func main() {
 	if err := rootCmd.Execute(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		code := 1
+		var codedError interface{ cliExitCode() int }
+		if errors.As(err, &codedError) {
+			code = codedError.cliExitCode()
+		}
+		os.Exit(code)
 	}
 }
