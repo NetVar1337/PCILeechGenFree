@@ -28,6 +28,9 @@ type mmioTraceOptions struct {
 	outputFile  string
 	traceFile   string
 	rulesOutput string
+	driverStart bool
+	repeat      int
+	outputDir   string
 }
 
 var mmioTraceOpts mmioTraceOptions
@@ -40,8 +43,17 @@ var mmioTraceCmd = &cobra.Command{
 Example:
   pcileechgen mmio-trace --bdf 0000:03:00.0 --bar-base 0xf7800000 --bar-size 4096 --duration 5s
   pcileechgen mmio-trace --bdf 03:00.0 --bar-base 0xf7800000 --bar-size 4096 --class-code 0x010802
+  pcileechgen mmio-trace --bdf 0000:03:00.0 --driver-start --output-dir donor_trace
   pcileechgen mmio-trace --trace-file mmiotrace.txt --bar-base 0xf7800000 --bar-index 2 --json`,
 	RunE: func(cmd *cobra.Command, args []string) error {
+		if mmioTraceOpts.driverStart {
+			return runDriverStartTrace(cmd, mmioTraceOpts)
+		}
+		for _, name := range []string{"repeat", "output-dir"} {
+			if cmd.Flags().Changed(name) {
+				return fmt.Errorf("--%s requires --driver-start", name)
+			}
+		}
 		if mmioTraceOpts.traceFile == "" {
 			if _, err := pci.ParseBDF(mmioTraceOpts.bdf); err != nil {
 				return fmt.Errorf("invalid BDF %q: %w", mmioTraceOpts.bdf, err)
@@ -232,5 +244,8 @@ func init() {
 	mmioTraceCmd.Flags().StringVar(&mmioTraceOpts.rulesOutput, "rules-output", "", "save inferred behavior rules to a JSON artifact")
 	mmioTraceCmd.Flags().StringVar(&mmioTraceOpts.traceFile, "trace-file", "", "analyze an existing mmiotrace text file instead of capturing live")
 	mmioTraceCmd.Flags().BoolVar(&mmioTraceOpts.jsonOutput, "json", false, "emit machine-readable report")
+	mmioTraceCmd.Flags().BoolVar(&mmioTraceOpts.driverStart, "driver-start", false, "trace all memory BARs while the native driver starts (donor must be on vfio-pci)")
+	mmioTraceCmd.Flags().IntVar(&mmioTraceOpts.repeat, "repeat", 2, "driver starts to trace with --driver-start")
+	mmioTraceCmd.Flags().StringVar(&mmioTraceOpts.outputDir, "output-dir", "mmio_trace", "new or empty directory for --driver-start traces and rules")
 	rootCmd.AddCommand(mmioTraceCmd)
 }

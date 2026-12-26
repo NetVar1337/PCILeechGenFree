@@ -114,31 +114,11 @@ func captureLiveTrace(target *TraceTarget, bdf string, duration time.Duration) (
 	if duration <= 0 {
 		return nil, fmt.Errorf("trace duration must be positive")
 	}
-	if _, err := os.Stat(currentTracer); err != nil {
-		return nil, fmt.Errorf("ftrace not available (debugfs mounted?): %w", err)
-	}
-
-	prevTracer, err := os.ReadFile(currentTracer)
+	disable, err := enableMMIOTrace()
 	if err != nil {
-		return nil, fmt.Errorf("cannot read current tracer: %w", err)
+		return nil, err
 	}
-	defer func() {
-		if writeErr := os.WriteFile(currentTracer, prevTracer, 0644); writeErr != nil {
-			slog.Warn("failed to restore tracer", "error", writeErr)
-		}
-	}()
-
-	if writeErr := os.WriteFile(currentTracer, []byte("mmiotrace"), 0644); writeErr != nil {
-		return nil, fmt.Errorf("cannot enable mmiotrace (CONFIG_MMIOTRACE=y needed): %w", writeErr)
-	}
-	if writeErr := os.WriteFile(tracingOnPath, []byte("1"), 0644); writeErr != nil {
-		return nil, fmt.Errorf("cannot enable tracing: %w", writeErr)
-	}
-	defer func() {
-		if writeErr := os.WriteFile(tracingOnPath, []byte("0"), 0644); writeErr != nil {
-			slog.Warn("failed to disable tracing", "error", writeErr)
-		}
-	}()
+	defer disable()
 
 	pipe, err := os.Open(tracePipe)
 	if err != nil {
@@ -169,4 +149,38 @@ func captureLiveTrace(target *TraceTarget, bdf string, duration time.Duration) (
 	result.Records = records
 	result.Duration = time.Since(startedAt)
 	return result, nil
+}
+
+// enableMMIOTrace switches ftrace to mmiotrace. The returned function stops
+// tracing and restores the previous tracer; trace_pipe must be closed first.
+func enableMMIOTrace() (func(), error) {
+	if _, err := os.Stat(currentTracer); err != nil {
+		return nil, fmt.Errorf("ftrace not available (debugfs mounted?): %w", err)
+	}
+	prevTracer, err := os.ReadFile(currentTracer)
+	if err != nil {
+		return nil, fmt.Errorf("cannot read current tracer: %w", err)
+	}
+	restoreTracer := func() {
+		if writeErr := os.WriteFile(currentTracer, prevTracer, 0644); writeErr != nil {
+			slog.Warn("failed to restore tracer", "error", writeErr)
+		}
+	}
+	if writeErr := os.WriteFile(currentTracer, []byte("mmiotrace"), 0644); writeErr != nil {
+		return nil, fmt.Errorf("cannot enable mmiotrace (CONFIG_MMIOTRACE=y needed): %w", writeErr)
+	}
+	if writeErr := os.WriteFile(tracingOnPath, []byte("1"), 0644); writeErr != nil {
+		restoreTracer()
+		return nil, fmt.Errorf("cannot enable tracing: %w", writeErr)
+	}
+	return func() {
+		stopTracing()
+		restoreTracer()
+	}, nil
+}
+
+func stopTracing() {
+	if writeErr := os.WriteFile(tracingOnPath, []byte("0"), 0644); writeErr != nil {
+		slog.Warn("failed to disable tracing", "error", writeErr)
+	}
 }

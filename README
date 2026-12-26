@@ -88,6 +88,32 @@ COMMANDS
   first build. Run "pcileechgen <command> --help" for command-specific options.
 
 
+DRIVER-START TRACING
+--------------------
+  sudo pcileechgen mmio-trace --bdf 0000:03:00.0 --driver-start \
+    --output-dir donor_trace
+
+  Records reads and writes to every memory BAR while the native driver starts.
+  BAR addresses are found automatically. The donor must already be bound to
+  vfio-pci, and is returned to it after each run. Needs an x86 Linux kernel with
+  CONFIG_MMIOTRACE, and the donor's native driver module already loaded.
+
+  --repeat <n>     driver starts to trace, 1 to 10 (default 2)
+  --duration <t>   time to keep tracing after the driver binds (default 5s)
+  --output-dir     new or empty directory for the results
+
+  Each run writes barN-runM.json. Behavior seen at least twice becomes
+  barN-rules.json, for "build --behavior-rules" (one BAR per build). Runs with
+  lost or undecoded events are saved, but never used for rules.
+
+  The kernel takes all but one CPU offline while tracing, so the host is slow.
+  Starting the driver makes the donor live: an NVMe donor appears as a disk and
+  may be automounted. Ctrl+C stops tracing and returns the donor to vfio-pci.
+
+  Without --driver-start, a live trace only sees mappings created after tracing
+  begins, so a driver that is already running usually records nothing.
+
+
 OFFLINE CAPABILITY REPORT
 -------------------------
   pcileechgen capabilities
