@@ -118,6 +118,11 @@ func (r *Report) rejectFieldAliases(object captureObject, path string, canonical
 // Inspect validates the saved representation, then reports bounded catalog metadata.
 // Valid describes structural validity only, never hardware or driver readiness.
 func Inspect(data []byte) Report {
+	report, _ := inspectWithContext(data)
+	return report
+}
+
+func inspectWithContext(data []byte) (Report, *donor.DeviceContext) {
 	r := Report{SchemaVersion: 1, Valid: true, Diagnostics: []Diagnostic{}, Notice: "Offline, read-only structural inspection of a saved capture only. Valid does not mean model completeness, hardware compatibility, or driver qualification. Model evidence is historical and scoped to its cited source revision; no tests, generation, or hardware access are performed."}
 	var root captureObject
 	if err := json.Unmarshal(data, &root); err != nil {
@@ -129,11 +134,11 @@ func Inspect(data []byte) Report {
 			code, message = "duplicate_field", "Capture objects must not repeat field names."
 		}
 		r.add("error", code, "$", message)
-		return r
+		return r, nil
 	}
 	if root == nil {
 		r.add("error", "invalid_root", "$", "Capture root must be an object.")
-		return r
+		return r, nil
 	}
 	required := func(obj map[string]json.RawMessage, key, field string, dst any) bool {
 		raw, ok := obj[key]
@@ -240,13 +245,13 @@ func Inspect(data []byte) Report {
 		}
 	}
 	if !r.Valid {
-		return r
+		return r, nil
 	}
 	ctx, err := donor.FromJSON(data)
 	if err != nil {
 		// Loader errors may echo captured values or depend on map iteration order.
 		r.add("error", "invalid_capture", "$", "Capture decoding or behavior-rule validation failed; check optional field types, base64 BAR contents, timestamps, and behavior rules.")
-		return r
+		return r, nil
 	}
 	bars := make(map[int]uint64, len(ctx.BARs))
 	for i, bar := range ctx.BARs {
@@ -281,7 +286,7 @@ func Inspect(data []byte) Report {
 		}
 	}
 	if !r.Valid {
-		return r
+		return r, nil
 	}
 	r.Device = &Device{VendorID: ctx.Device.VendorID, DeviceID: ctx.Device.DeviceID, ClassCode: ctx.Device.ClassCode, ConfigSpaceSize: ctx.ConfigSpace.Size, BARCount: len(ctx.BARs)}
 	class := devclass.StrategyForClassAndVendor(ctx.Device.ClassCode, ctx.Device.VendorID).DeviceClass()
@@ -298,5 +303,5 @@ func Inspect(data []byte) Report {
 	if r.Model != nil && r.Model.ImplementationStatus != "complete" {
 		r.add("warning", "partial_model", "model", "Recognized model has bounded or partial implementation; review its limitations and historical evidence.")
 	}
-	return r
+	return r, ctx
 }

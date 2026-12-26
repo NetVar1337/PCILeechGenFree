@@ -21,10 +21,11 @@ Hardware collection requires:
   - A real donor PCI/PCIe card
   - Xilinx Vivado only when performing bitstream synthesis
 
-Offline commands such as inspect-capture, capabilities, boards, and version require
-no hardware, administrator privileges, or Vivado. Inspection checks saved capture
-structure; capability reports describe bounded model support and evidence.
-Neither report verifies hardware compatibility.`,
+Offline commands such as compare-captures, inspect-capture, capabilities, boards,
+and version require no hardware, administrator privileges, or Vivado.
+Inspection and comparison check saved capture structure and selected metadata;
+capability reports describe bounded model support and evidence. These reports
+do not verify hardware compatibility.`,
 }
 
 func main() {
