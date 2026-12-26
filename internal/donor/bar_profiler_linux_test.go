@@ -42,3 +42,24 @@ func TestBARProfilerDefaultsToReadOnlySnapshot(t *testing.T) {
 		t.Fatal("read-only profiling changed the resource")
 	}
 }
+
+func TestBARProfilerRepeatedSnapshots(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "resource0")
+	if err := os.WriteFile(path, make([]byte, os.Getpagesize()), 0444); err != nil {
+		t.Fatal(err)
+	}
+	single, err := NewBARProfiler().ProfileBAR(path, 0, 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repeated, err := NewSnapshotBARProfiler(2).ProfileBAR(path, 0, 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if single.Snapshots != 0 || repeated.Snapshots != 2 || repeated.ChangedRegisters() != 0 {
+		t.Fatalf("snapshots = %d and %d, changed = %d", single.Snapshots, repeated.Snapshots, repeated.ChangedRegisters())
+	}
+	if repeated.Method != ProfileMethodSnapshot || repeated.AccessMeasured() {
+		t.Fatalf("repeated snapshots must not claim measured access: %+v", repeated)
+	}
+}

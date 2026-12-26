@@ -27,6 +27,7 @@ type buildFlags struct {
 	stockBar      bool
 	behaviorRules string
 	force         bool
+	snapshots     int
 }
 
 var buildOpts buildFlags
@@ -105,6 +106,12 @@ func loadDonorContext() (*donor.DeviceContext, error) {
 	if buildOpts.fromJSON != "" && buildOpts.bdf != "" {
 		return nil, fmt.Errorf("--bdf and --from-json are mutually exclusive")
 	}
+	if buildOpts.snapshots < 0 || buildOpts.snapshots > donor.MaxSnapshots {
+		return nil, fmt.Errorf("--snapshots must be between 1 and %d", donor.MaxSnapshots)
+	}
+	if buildOpts.snapshots > 1 && buildOpts.fromJSON != "" {
+		return nil, fmt.Errorf("--snapshots needs a live donor and cannot be used with --from-json")
+	}
 	if buildOpts.fromJSON != "" {
 		slog.Info("loading device context", "file", buildOpts.fromJSON)
 		ctx, err = donor.LoadContext(buildOpts.fromJSON)
@@ -122,6 +129,7 @@ func loadDonorContext() (*donor.DeviceContext, error) {
 		slog.Info("target device", "bdf", bdf.String())
 		slog.Info("collecting donor device data")
 		collector := donor.NewCollector()
+		collector.Snapshots = buildOpts.snapshots
 		ctx, err = collector.Collect(bdf)
 		if err != nil {
 			return nil, fmt.Errorf("device data collection failed: %w", err)
@@ -176,6 +184,8 @@ func init() {
 	buildCmd.Flags().StringVar(&buildOpts.libDir, "lib-dir", "lib/pcileech-fpga", "path to pcileech-fpga library")
 	buildCmd.Flags().BoolVar(&buildOpts.stockBar, "stock-bar", false, "use stock bar controller (diagnostic: skip custom SV modules)")
 	buildCmd.Flags().BoolVar(&buildOpts.force, "force", false, "ignore donor BAR > board BRAM check")
+
+	buildCmd.Flags().IntVar(&buildOpts.snapshots, "snapshots", 1, "read each donor BAR this many times to find changing registers (extra reads can disturb read-sensitive registers)")
 
 	_ = buildCmd.MarkFlagRequired("board")
 

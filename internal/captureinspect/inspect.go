@@ -287,6 +287,9 @@ func inspectWithContext(data []byte) (Report, *donor.DeviceContext) {
 		if length > 0 && !ctx.BARProfiles[idx].AccessMeasured() {
 			r.add("warning", "unmeasured_bar_access", field, "Register write behavior was not measured; registers without a spec definition are modeled read-only.")
 		}
+		if changed := ctx.BARProfiles[idx].ChangedRegisters(); changed > 0 {
+			r.add("warning", "changing_bar_registers", field, fmt.Sprintf("%d registers changed between snapshots; registers without a device model keep their first captured value.", changed))
+		}
 	}
 	if !r.Valid {
 		return r, nil

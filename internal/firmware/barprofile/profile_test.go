@@ -71,8 +71,8 @@ func TestBuildProfile_snapshotAccessIsUnknown(t *testing.T) {
 	ctx := &donor.DeviceContext{
 		BARs: []pci.BAR{{Index: 0, Size: 12, Type: pci.BARTypeMem32}},
 		BARProfiles: map[int]*donor.BARProfile{0: {
-			Size: 12, Method: donor.ProfileMethodSnapshot,
-			Probes: []donor.BARProbeResult{{Offset: 0}, {Offset: 4, Original: 0x1234}, {Offset: 8, Original: 0xFFFFFFFF}},
+			Size: 12, Method: donor.ProfileMethodSnapshot, Snapshots: 3,
+			Probes: []donor.BARProbeResult{{Offset: 0}, {Offset: 4, Original: 0x1234, ChangedMask: 0xF}, {Offset: 8, Original: 0xFFFFFFFF}},
 		}},
 	}
 	bar := Build(ctx).BARs[0]
@@ -82,5 +82,8 @@ func TestBuildProfile_snapshotAccessIsUnknown(t *testing.T) {
 	}
 	if bar.EmulationHint == HintProbeModel {
 		t.Fatalf("snapshot must not be reported as %q", HintProbeModel)
+	}
+	if bar.Snapshots != 3 || bar.ChangedRegisters != 1 || bar.Registers[1].ChangedMask != 0xF {
+		t.Fatalf("changing registers not reported: %+v", bar)
 	}
 }
