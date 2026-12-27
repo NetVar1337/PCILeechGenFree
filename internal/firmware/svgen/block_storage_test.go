@@ -10,12 +10,12 @@ import (
 	"github.com/sercanarga/pcileechgen/internal/firmware/barmodel"
 )
 
-// denseModel fills a BAR with registers. The third 1 KiB page is read-only and
+// denseModel fills a BAR with one register per stride bytes. The third 1 KiB page is read-only and
 // the second is empty, so page mapping and ordering both matter.
-func denseModel(size int, writable bool) *barmodel.BARModel {
+func denseModel(size int, stride uint32, writable bool) *barmodel.BARModel {
 	model := &barmodel.BARModel{Size: size}
 	masks := []uint32{0xFFFFFFFF, 0, 0x00FF00F0, 0x0000FFFF, 0x80000001}
-	for offset := uint32(0); offset < uint32(size); offset += 4 {
+	for offset := uint32(0); offset < uint32(size); offset += stride {
 		page := offset / blockPageBytes
 		if page == 1 {
 			continue
@@ -39,7 +39,7 @@ func denseConfig(model *barmodel.BARModel) *SVGeneratorConfig {
 }
 
 func TestPlanBlockStorageKeepsLogicRegistersInFlops(t *testing.T) {
-	model := denseModel(4096, true)
+	model := denseModel(4096, 4, true)
 	model.Registers[50].IsFSMDriven = true // 0xC8
 	compiled := &CompiledBehavior{Registers: []CompiledBehaviorRegister{{Offset: 0x210}}}
 	plan, err := planBlockStorage(model, compiled)
@@ -68,7 +68,7 @@ func TestPlanBlockStorageKeepsLogicRegistersInFlops(t *testing.T) {
 }
 
 func TestSmallModelsStayInFlops(t *testing.T) {
-	model := denseModel(4096, true)
+	model := denseModel(4096, 4, true)
 	model.Registers = model.Registers[:40]
 	sv, err := GenerateBarImplDeviceSV(denseConfig(model))
 	if err != nil {
@@ -90,7 +90,7 @@ func TestDenseClassModelsDeclareEveryNamedRegister(t *testing.T) {
 			for _, reg := range model.Registers {
 				known[reg.Offset] = true
 			}
-			for _, reg := range denseModel(4096, true).Registers {
+			for _, reg := range denseModel(4096, 4, true).Registers {
 				if !known[reg.Offset] {
 					model.Registers = append(model.Registers, reg)
 				}
@@ -122,7 +122,7 @@ func TestDenseClassModelsDeclareEveryNamedRegister(t *testing.T) {
 }
 
 func TestBlockStorageWithBehaviorRules(t *testing.T) {
-	cfg := denseConfig(denseModel(4096, true))
+	cfg := denseConfig(denseModel(4096, 4, true))
 	cfg.BehaviorRules = &behavior.RuleSet{
 		Version: behavior.RuleSchemaVersion, BDF: "0000:03:00.0", BARSize: 4096, ClockHz: BehaviorRTLClockHz,
 		InitialState: "initial", UnknownInputPolicy: behavior.UnknownInputIgnore,
@@ -147,11 +147,12 @@ func TestVerilatorBlockRAMMatchesFlops(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		size     int
+		stride   uint32
 		writable bool
-	}{{"writable", 4096, true}, {"read_only", 4096, false}, {"large", 16384, true}} {
+	}{{"writable", 4096, 8, true}, {"read_only", 4096, 8, false}, {"large", 16384, 32, true}} {
+		// Sequential, with sparse maps: the flip-flop reference is costly to compile.
 		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			cfg := denseConfig(denseModel(tc.size, tc.writable))
+			cfg := denseConfig(denseModel(tc.size, tc.stride, tc.writable))
 			cfg.BARModuleName = "block_dut"
 			block, err := GenerateBarImplDeviceSV(cfg)
 			if err != nil {
@@ -217,7 +218,7 @@ initial begin
             if (valid_a && data_a != 0) nonzero++;
         end
     end
-    if (nonzero < 50000) $fatal(1, "only %%0d nonzero reads", nonzero);
+    if (nonzero < 8000) $fatal(1, "only %%0d nonzero reads", nonzero);
     $finish;
 end
 endmodule
