@@ -10,8 +10,8 @@ import (
 	"github.com/sercanarga/pcileechgen/internal/firmware/barmodel"
 )
 
-// denseModel fills a BAR with one register per stride bytes. The third 1 KiB page is read-only and
-// the second is empty, so page mapping and ordering both matter.
+// denseModel fills a BAR with one register per stride bytes. The third 1 KiB
+// page is read-only and the second is empty, so page mapping and ordering matter.
 func denseModel(size int, stride uint32, writable bool) *barmodel.BARModel {
 	model := &barmodel.BARModel{Size: size}
 	masks := []uint32{0xFFFFFFFF, 0, 0x00FF00F0, 0x0000FFFF, 0x80000001}
@@ -169,7 +169,9 @@ func TestVerilatorBlockRAMMatchesFlops(t *testing.T) {
 			if strings.Contains(flops, "block_reset_rom") {
 				t.Fatal("reference uses block RAM")
 			}
-			runVerilatorBinary(t, block+"\n"+flops, fmt.Sprintf(blockEquivalenceBench, tc.size))
+			// With only rst as input, the read-only reference's reset block becomes
+			// a lookup table, which Verilator miscompiles for this many registers.
+			runVerilatorBinary(t, block+"\n"+flops, fmt.Sprintf(blockEquivalenceBench, tc.size), "-fno-table")
 		})
 	}
 }

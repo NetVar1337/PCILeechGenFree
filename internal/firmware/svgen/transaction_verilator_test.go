@@ -13,7 +13,7 @@ import (
 
 const axis128Header = "`ifndef _pcileech_header_svh_\n`define _pcileech_header_svh_\ninterface IfAXIS128;\nwire [127:0] tdata;\nwire [3:0] tkeepdw;\nwire tvalid;\nwire tlast;\nwire [8:0] tuser;\nwire tready;\nwire has_data;\nmodport source(input tready, output tdata, tkeepdw, tvalid, tlast, tuser, has_data);\nmodport sink(output tready, input tdata, tkeepdw, tvalid, tlast, tuser, has_data);\nmodport source_lite(output tdata, tkeepdw, tvalid, tlast, tuser);\nmodport sink_lite(input tdata, tkeepdw, tvalid, tlast, tuser);\nendinterface\n`endif\n"
 
-func runVerilatorBinary(t *testing.T, dut, bench string) {
+func runVerilatorBinary(t *testing.T, dut, bench string, extraArgs ...string) {
 	t.Helper()
 	verilator, err := exec.LookPath("verilator")
 	if err != nil {
@@ -29,7 +29,8 @@ func runVerilatorBinary(t *testing.T, dut, bench string) {
 			t.Fatal(err)
 		}
 	}
-	cmd := exec.Command(verilator, "--binary", "--timing", "-Wno-fatal", "--top-module", "tb", "--Mdir", "obj", "-I"+dir, "dut.sv", "tb.sv")
+	args := append([]string{"--binary", "--timing", "-Wno-fatal", "--top-module", "tb", "--Mdir", "obj", "-I" + dir}, extraArgs...)
+	cmd := exec.Command(verilator, append(args, "dut.sv", "tb.sv")...)
 	cmd.Dir = dir
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("verilator build failed: %v\n%s", err, output)

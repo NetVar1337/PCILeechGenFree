@@ -159,8 +159,7 @@ jobs:
       - name: Run HDL lint
         run: make hdl-lint
 
-      # Uses this job's release build of Verilator: the development snapshot in
-      # the Cocotb job generates invalid C++ for large register maps.
+      # Runs here because this job has a release build of Verilator.
       - name: Compare block RAM and flip-flop registers
         run: go test -count=1 -v -run 'VerilatorBlockRAM' ./internal/firmware/svgen
 
