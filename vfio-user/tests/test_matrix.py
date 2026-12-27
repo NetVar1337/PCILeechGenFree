@@ -71,6 +71,7 @@ class MatrixTests(unittest.TestCase):
             set(matrix.CASES),
             {
                 "audio",
+                "dense",
                 "ethernet",
                 "generic",
                 "gpu",

@@ -1437,6 +1437,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 CASES = {
     "audio": _case("audio", "profiled", "driver"),
+    "dense": _case("dense", "static", "enumeration"),
     "ethernet": _case("ethernet", "profiled", "network-interface"),
     "generic": _case("generic", "static", "enumeration"),
     "gpu": _case("gpu", "profiled", "driver"),

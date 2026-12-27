@@ -12,6 +12,7 @@ from pathlib import Path
 FIXTURE_NAMES = frozenset(
     {
         "audio",
+        "dense",
         "ethernet",
         "generic",
         "gpu",
