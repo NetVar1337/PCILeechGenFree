@@ -192,6 +192,18 @@ FEATURES
   - validates donor/board compatibility and generated artifacts
 
 
+BLOCK RAM REGISTERS
+-------------------
+  A BAR with 64 or more plain registers keeps them in block RAM instead of
+  flip-flops, so dense captures use far less logic. A fully captured 4 KiB BAR
+  uses about 3 RAMB36, and a 64 KiB capture about 48, close to everything a 35T
+  has. Read-only pages need a third of that.
+
+  Values, write masks, read latency and reset behavior are unchanged. Registers
+  driven by device logic or behavior rules, and write-1-to-clear registers, stay
+  in flip-flops. The generated BAR module's header comment lists the split.
+
+
 SUPPORTED BOARDS
 ----------------
   Board             FPGA           Lanes  Form factor

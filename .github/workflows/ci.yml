@@ -238,6 +238,9 @@ jobs:
       - name: Check Verilator version
         run: verilator --version
 
+      - name: Compare block RAM and flip-flop registers
+        run: go test -count=1 -v -run 'VerilatorBlockRAM' ./internal/firmware/svgen
+
       - name: Run stable hermetic Cocotb matrix
         run: make cocotb-test-stable COCOTB_PYTHON=python3.13
 

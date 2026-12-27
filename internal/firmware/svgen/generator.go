@@ -51,6 +51,7 @@ type SVGeneratorConfig struct {
 	MaxPayloadBytes             int
 	BehaviorRules               *behavior.RuleSet
 	CompiledBehavior            *CompiledBehavior
+	BlockStorage                *BlockStorage // registers kept in block RAM (nil = all flip-flops)
 }
 
 func (c *SVGeneratorConfig) ResolvedReadCompletionBoundaryBytes() int {
@@ -194,7 +195,7 @@ func renderTemplate(name string, data any) (string, error) {
 		"bar_controller": {"core", "response", "hda", "nvme_output"},
 		"bar_impl_device": {
 			"nvme", "nvme_wiring", "xhci", "audio", "audio_response_rom",
-			"audio_response_fsm", "audio_interrupts", "ethernet", "msix",
+			"audio_response_fsm", "audio_interrupts", "ethernet", "msix", "block",
 		},
 	}
 	for _, part := range parts[name] {
@@ -245,7 +246,7 @@ func GenerateBarImplDeviceSV(cfg *SVGeneratorConfig) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		return renderTemplate("bar_impl_device", prepared)
+		return renderBarImplDevice(prepared)
 	}
 
 	var out bytes.Buffer
@@ -275,7 +276,7 @@ func GenerateBarImplDeviceSV(cfg *SVGeneratorConfig) (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("preparing BAR%d endpoint: %w", model.BIR, err)
 		}
-		rendered, err := renderTemplate("bar_impl_device", prepared)
+		rendered, err := renderBarImplDevice(prepared)
 		if err != nil {
 			return "", fmt.Errorf("rendering BAR%d endpoint: %w", model.BIR, err)
 		}
@@ -285,6 +286,16 @@ func GenerateBarImplDeviceSV(cfg *SVGeneratorConfig) (string, error) {
 		out.WriteString(rendered)
 	}
 	return out.String(), nil
+}
+
+func renderBarImplDevice(cfg *SVGeneratorConfig) (string, error) {
+	storage, err := planBlockStorage(cfg.BARModel, cfg.CompiledBehavior)
+	if err != nil {
+		return "", err
+	}
+	planned := *cfg
+	planned.BlockStorage = storage
+	return renderTemplate("bar_impl_device", &planned)
 }
 
 func GenerateBarControllerSV(cfg *SVGeneratorConfig) (string, error) {
@@ -353,6 +364,7 @@ func svFuncMap() template.FuncMap {
 		"hex02":         func(v uint8) string { return fmt.Sprintf("%02X", v) },
 		"lo32":          func(v uint64) string { return fmt.Sprintf("%08X", uint32(v)) },
 		"hi32":          func(v uint64) string { return fmt.Sprintf("%08X", uint32(v>>32)) },
+		"add":           func(a, b int) int { return a + b },
 		"sub":           func(a, b int) int { return a - b },
 		"mul":           func(a, b int) int { return a * b },
 		"alignedOffset": func(off uint32) uint32 { return (off / 4) * 4 },
