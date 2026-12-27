@@ -90,7 +90,7 @@ static void rejects_excessive_bar_allocation(void **state)
 static void loads_every_generated_model(void **state)
 {
     static const char *names[] = {
-        "audio", "ethernet", "generic", "gpu", "multibar",
+        "audio", "dense", "ethernet", "generic", "gpu", "multibar",
         "nvme", "sata", "thunderbolt", "wifi", "xhci",
     };
     size_t index;

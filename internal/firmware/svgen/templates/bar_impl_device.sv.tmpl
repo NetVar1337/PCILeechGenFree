@@ -61,7 +61,7 @@ module {{ .BARImplementationModuleName }} #(
     wire [31:0] rd_req_offset = rd_req_addr;
 
     // registers
-{{ range .BARModel.Registers }}
+{{ range .FlopRegisters }}
     reg [{{ sub (mul .Width 8) 1 }}:0] reg_0x{{ hex08 .Offset }};  // {{ .Name }}
 {{ end }}
 {{ if .CompiledBehavior }}
@@ -131,17 +131,17 @@ module {{ .BARImplementationModuleName }} #(
 {{ end }}        end
     end
 {{ end }}
-{{ template "bar_impl_device_nvme" . }}{{ template "bar_impl_device_nvme_wiring" . }}{{ template "bar_impl_device_xhci" . }}{{ template "bar_impl_device_audio" . }}{{ template "bar_impl_device_ethernet" . }}{{ template "bar_impl_device_msix" . }}    // ========================================================================
+{{ template "bar_impl_device_nvme" . }}{{ template "bar_impl_device_nvme_wiring" . }}{{ template "bar_impl_device_xhci" . }}{{ template "bar_impl_device_audio" . }}{{ template "bar_impl_device_ethernet" . }}{{ template "bar_impl_device_msix" . }}{{ template "bar_impl_device_block" . }}    // ========================================================================
     // Reset and Write Logic
     // ========================================================================
 
     always @(posedge clk) begin
         if (rst) begin
-{{ range .BARModel.Registers }}{{ if not .IsFSMDriven }}            reg_0x{{ hex08 .Offset }} <= {{ mul .Width 8 }}'h{{ hex08 .Reset }};
+{{ range .FlopRegisters }}{{ if not .IsFSMDriven }}            reg_0x{{ hex08 .Offset }} <= {{ mul .Width 8 }}'h{{ hex08 .Reset }};
 {{ end }}{{ end }}        end
         else if (wr_valid && wr_in_range) begin
             case (wr_offset & 32'hFFFFFFFC)
-{{ range .BARModel.Registers }}{{ if and (ne .W1CMask 0) (not .IsRW1C) (not .IsFSMDriven) }}                32'h{{ hex08 (alignedOffset .Offset) }}: begin
+{{ range .FlopRegisters }}{{ if and (ne .W1CMask 0) (not .IsRW1C) (not .IsFSMDriven) }}                32'h{{ hex08 (alignedOffset .Offset) }}: begin
                     // W1C bits clear where wr_data is 1; RW bits take wr_data; RO bits hold.
                     if (wr_be[0]) reg_0x{{ hex08 .Offset }}[7:0]   <= ((reg_0x{{ hex08 .Offset }}[7:0]   & ~(8'h{{ hex02 (index (rwMaskBytes .RWMask) 0) }} | 8'h{{ hex02 (index (w1cMaskBytes .W1CMask) 0) }})) | (wr_data[7:0]   & 8'h{{ hex02 (index (rwMaskBytes .RWMask) 0) }}) | (reg_0x{{ hex08 .Offset }}[7:0]   & ~wr_data[7:0]   & 8'h{{ hex02 (index (w1cMaskBytes .W1CMask) 0) }}));
                     if (wr_be[1]) reg_0x{{ hex08 .Offset }}[15:8]  <= ((reg_0x{{ hex08 .Offset }}[15:8]  & ~(8'h{{ hex02 (index (rwMaskBytes .RWMask) 1) }} | 8'h{{ hex02 (index (w1cMaskBytes .W1CMask) 1) }})) | (wr_data[15:8]  & 8'h{{ hex02 (index (rwMaskBytes .RWMask) 1) }}) | (reg_0x{{ hex08 .Offset }}[15:8]  & ~wr_data[15:8]  & 8'h{{ hex02 (index (w1cMaskBytes .W1CMask) 1) }}));
@@ -199,7 +199,7 @@ module {{ .BARImplementationModuleName }} #(
 
         if (rd_req_valid && rd_in_range) begin
             case (rd_req_offset & 32'hFFFFFFFC)
-{{ range .BARModel.Registers }}{{ if and (eq .Offset 0x24) (eq $.DeviceClass "audio") }}                32'h{{ hex08 (alignedOffset .Offset) }}: rd_data_d1 <= {reg_0x00000060[0], reg_0x00000060[0], 30'h0};  // INTSTS: GIS=CIS=INTFL
+{{ range .FlopRegisters }}{{ if and (eq .Offset 0x24) (eq $.DeviceClass "audio") }}                32'h{{ hex08 (alignedOffset .Offset) }}: rd_data_d1 <= {reg_0x00000060[0], reg_0x00000060[0], 30'h0};  // INTSTS: GIS=CIS=INTFL
 {{ else if and (eq .Offset 0x48) (eq $.DeviceClass "audio") }}                32'h{{ hex08 (alignedOffset .Offset) }}: rd_data_d1 <= {reg_0x00000048[31:24], reg_0x00000048[23:16], 8'h00, reg_0x00000048[7:0]};  // live CORBRP + CORBWP
 {{ else if and (eq .Offset 0x58) (eq $.DeviceClass "audio") }}                32'h{{ hex08 (alignedOffset .Offset) }}: rd_data_d1 <= {reg_0x00000058[31:16], 8'h00, rirb_wp_count};  // live RIRBWP + RINTCNT
 {{ else }}                32'h{{ hex08 (alignedOffset .Offset) }}: rd_data_d1 <= reg_0x{{ hex08 .Offset }};
@@ -214,7 +214,7 @@ module {{ .BARImplementationModuleName }} #(
     always @(posedge clk) begin
         rd_rsp_ctx   <= rd_req_ctx_d1;
         rd_rsp_valid <= rd_req_valid_d1;
-        rd_rsp_data  <= rd_data_d1;
+        rd_rsp_data  <= rd_data_d1{{ if .BlockStorage }} | block_rd_data{{ end }};
     end
 
 {{ else }}

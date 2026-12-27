@@ -1,0 +1,95 @@
+{{ define "bar_impl_device_block" }}{{ with .BlockStorage }}
+    // ========================================================================
+    // Block RAM registers: {{ len .Registers }} registers, {{ len .WritableRegisters }} writable, about {{ .RAMB36 }} RAMB36
+    // Bytes read their donor value until the host writes them. Clearing the
+    // written flags therefore restores every donor value in one reset cycle.
+    // ========================================================================
+    (* rom_style = "block" *) reg [31:0] block_reset_rom [0:{{ sub .Words 1 }}];
+{{ if .WritablePages }}    (* rom_style = "block" *) reg [31:0] block_mask_rom [0:{{ sub .WritableWords 1 }}];
+    (* ram_style = "block" *) reg [31:0] block_write_ram [0:{{ sub .WritableWords 1 }}];
+{{ end }}    integer block_i;
+
+    initial begin
+        for (block_i = 0; block_i < {{ .Words }}; block_i = block_i + 1)
+            block_reset_rom[block_i] = 32'h00000000;
+{{ range .Registers }}{{ if .Reset }}        block_reset_rom[{{ .Word }}] = 32'h{{ hex08 .Reset }};  // 0x{{ hex08 .Offset }} {{ .Name }}
+{{ end }}{{ end }}{{ if .WritablePages }}        for (block_i = 0; block_i < {{ .WritableWords }}; block_i = block_i + 1) begin
+            block_mask_rom[block_i]  = 32'h00000000;
+            block_write_ram[block_i] = 32'h00000000;
+        end
+{{ range .Registers }}{{ if .RWMask }}        block_mask_rom[{{ .Word }}] = 32'h{{ hex08 .RWMask }};
+{{ end }}{{ end }}{{ end }}    end
+
+    reg                    block_rd_hit;
+    reg [{{ sub .SlotBits 1 }}:0]  block_rd_slot;
+    always @(*) begin
+        block_rd_hit  = 1'b1;
+        block_rd_slot = {{ .SlotBits }}'d0;
+        case (rd_req_offset[31:10])
+{{ $slotBits := .SlotBits }}{{ range .Pages }}            22'd{{ .Number }}: block_rd_slot = {{ $slotBits }}'d{{ .Slot }};
+{{ end }}            default: block_rd_hit = 1'b0;
+        endcase
+    end
+    wire [{{ sub .SlotBits 1 | add 8 }}:0] block_rd_word = {block_rd_slot, rd_req_offset[9:2]};
+
+    reg        block_rd_hit_d1;
+    reg [31:0] block_reset_d1;
+    always @(posedge clk) begin
+        block_rd_hit_d1 <= rd_req_valid && rd_in_range && block_rd_hit;
+        block_reset_d1  <= block_reset_rom[block_rd_word[{{ sub .AddrBits 1 }}:0]];
+    end
+{{ if .WritablePages }}
+    reg                    block_wr_hit;
+    reg [{{ sub .SlotBits 1 }}:0]  block_wr_slot;
+    always @(*) begin
+        block_wr_hit  = 1'b1;
+        block_wr_slot = {{ .SlotBits }}'d0;
+        case (wr_offset[31:10])
+{{ $writablePages := .WritablePages }}{{ range .Pages }}{{ if lt .Slot $writablePages }}            22'd{{ .Number }}: block_wr_slot = {{ $slotBits }}'d{{ .Slot }};
+{{ end }}{{ end }}            default: block_wr_hit = 1'b0;
+        endcase
+    end
+    wire [{{ sub .SlotBits 1 | add 8 }}:0] block_wr_word = {block_wr_slot, wr_offset[9:2]};
+    wire [3:0] block_we = (wr_valid && wr_in_range && block_wr_hit) ? wr_be : 4'h0;
+
+    reg [31:0] block_mask_d1;
+    reg [31:0] block_write_d1;
+    always @(posedge clk) begin
+        if (block_we[0]) block_write_ram[block_wr_word[{{ sub .WritableAddrBits 1 }}:0]][7:0]   <= wr_data[7:0];
+        if (block_we[1]) block_write_ram[block_wr_word[{{ sub .WritableAddrBits 1 }}:0]][15:8]  <= wr_data[15:8];
+        if (block_we[2]) block_write_ram[block_wr_word[{{ sub .WritableAddrBits 1 }}:0]][23:16] <= wr_data[23:16];
+        if (block_we[3]) block_write_ram[block_wr_word[{{ sub .WritableAddrBits 1 }}:0]][31:24] <= wr_data[31:24];
+        block_write_d1 <= block_write_ram[block_rd_word[{{ sub .WritableAddrBits 1 }}:0]];
+        block_mask_d1  <= block_mask_rom[block_rd_word[{{ sub .WritableAddrBits 1 }}:0]];
+    end
+
+{{ range .WritableRegisters }}    reg [3:0] written_0x{{ hex08 .Offset }};
+{{ end }}
+    always @(posedge clk) begin
+        if (rst) begin
+{{ range .WritableRegisters }}            written_0x{{ hex08 .Offset }} <= 4'h0;
+{{ end }}        end
+        else if (wr_valid && wr_in_range) begin
+            case (wr_offset & 32'hFFFFFFFC)
+{{ range .WritableRegisters }}                32'h{{ hex08 .Offset }}: written_0x{{ hex08 .Offset }} <= written_0x{{ hex08 .Offset }} | wr_be;
+{{ end }}                default: begin end
+            endcase
+        end
+    end
+
+    reg [3:0] block_written_d1;
+    always @(posedge clk) begin
+        case (rd_req_offset & 32'hFFFFFFFC)
+{{ range .WritableRegisters }}            32'h{{ hex08 .Offset }}: block_written_d1 <= written_0x{{ hex08 .Offset }};
+{{ end }}            default: block_written_d1 <= 4'h0;
+        endcase
+    end
+
+    wire [31:0] block_select = block_mask_d1 &
+        { {8{block_written_d1[3]}}, {8{block_written_d1[2]}}, {8{block_written_d1[1]}}, {8{block_written_d1[0]}} };
+    wire [31:0] block_rd_data = block_rd_hit_d1 ?
+        ((block_reset_d1 & ~block_select) | (block_write_d1 & block_select)) : 32'h00000000;
+{{ else }}
+    wire [31:0] block_rd_data = block_rd_hit_d1 ? block_reset_d1 : 32'h00000000;
+{{ end }}
+{{ end }}{{ end }}

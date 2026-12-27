@@ -107,7 +107,7 @@ case "$case_name" in
             detail=optional-driver-not-bound
         fi
         ;;
-    generic|multibar)
+    generic|dense|multibar)
         detail=enumeration
         ;;
 esac
